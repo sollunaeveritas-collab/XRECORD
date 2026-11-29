@@ -51,6 +51,8 @@ class XRecordCaptureService : Service() {
     private var tapX = 540
     private var tapY = 1200
     private var tapDelayMs = 0
+    @Volatile private var mode = 0 // 0=change, 1=color tap, 2=color hold
+    private var colorPresent = false
 
     private val loop = object : Runnable {
         override fun run() {
@@ -99,6 +101,7 @@ class XRecordCaptureService : Service() {
             tapX = prefs.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
             tapY = prefs.getInt("tap_y", (screenH * 2 / 3)).coerceIn(0, screenH - 1)
             tapDelayMs = prefs.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
+            mode = prefs.getInt("mode", 0).coerceIn(0, 2)
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
             projection = manager.getMediaProjection(code, data)
             projection?.registerCallback(object : MediaProjection.Callback() {
@@ -121,20 +124,36 @@ class XRecordCaptureService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 8, 12, 8)
+            setPadding(7, 5, 7, 5)
             setBackgroundColor(0xEE171C26.toInt())
         }
         val heading = TextView(this).apply {
             text = "XRECORD • PAUSE"
-            textSize = 12f
+            textSize = 11f
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(8, 5, 8, 8)
+            setPadding(7, 4, 7, 5)
         }
-        val playButton = Button(this).apply { text = "▶ PLAY"; isAllCaps = false }
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun modeButton(label: String, value: Int): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 10f
+                isAllCaps = false
+                minWidth = 0
+                setPadding(2, 0, 2, 0)
+                setOnClickListener { setMode(value) }
+            }
+        }
+        modes.addView(modeButton("ИЗМ", 0))
+        modes.addView(modeButton("ЦВЕТ", 1))
+        modes.addView(modeButton("УДЕРЖ", 2))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val playButton = Button(this).apply { text = "▶"; textSize = 15f; minWidth = 42; isAllCaps = false }
         playButton.setOnClickListener { setPlaying(!playing) }
-        val stopButton = Button(this).apply { text = "■ STOP"; isAllCaps = false }
+        val stopButton = Button(this).apply { text = "■"; textSize = 15f; minWidth = 42; isAllCaps = false }
         stopButton.setOnClickListener { stopSelf() }
-        box.addView(heading); box.addView(playButton); box.addView(stopButton)
+        controls.addView(playButton); controls.addView(stopButton)
+        box.addView(heading); box.addView(modes); box.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -156,10 +175,16 @@ class XRecordCaptureService : Service() {
                 return false
             }
         })
-        try {
-            wm?.addView(box, params)
-            panel=box; status=heading; play=playButton
-        } catch (_: Exception) {}
+        try { wm?.addView(box, params); panel=box; status=heading; play=playButton } catch (_: Exception) {}
+    }
+
+    private fun setMode(value: Int) {
+        mode = value.coerceIn(0, 2)
+        getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("mode", mode).apply()
+        previous = null
+        colorPresent = false
+        XRecordAccessibilityService.releaseHold()
+        status?.text = "XRECORD • " + arrayOf("ИЗМЕНЕНИЕ", "ЦВЕТ", "УДЕРЖАНИЕ")[mode]
     }
 
     private fun setPlaying(value: Boolean) {
@@ -167,7 +192,8 @@ class XRecordCaptureService : Service() {
         previous = null
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "XRECORD • PLAY" else "XRECORD • PAUSE"
-        play?.text = if (value) "Ⅱ PAUSE" else "▶ PLAY"
+        play?.text = if (value) "Ⅱ" else "▶"
+        if (!value) { XRecordAccessibilityService.releaseHold(); colorPresent = false }
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification(if (value) "Обнаружение включено" else "Пауза"))
     }
@@ -196,6 +222,42 @@ class XRecordCaptureService : Service() {
                 }
             }
             if (points.isNotEmpty()) {
+                val prefsColor = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+                mode = prefsColor.getInt("mode", mode).coerceIn(0, 2)
+                val targetColors = intArrayOf(
+                    0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
+                    0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
+                )
+                val tolerance = prefsColor.getInt("color_tolerance", 24).coerceIn(1, 100)
+                val center = points[12]
+                val colorHit = targetColors.any { target ->
+                    abs(((center shr 16) and 255) - ((target shr 16) and 255)) <= tolerance &&
+                    abs(((center shr 8) and 255) - ((target shr 8) and 255)) <= tolerance &&
+                    abs((center and 255) - (target and 255)) <= tolerance
+                }
+                if (mode == 1 && colorHit && !colorPresent) {
+                    lastDetection = System.currentTimeMillis()
+                    count++
+                    tapX = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW-1)
+                    tapY = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH-1)
+                    XRecordAccessibilityService.tap(tapX, tapY)
+                    colorPresent = true
+                    status?.text = "XRECORD • ЦВЕТ #$count"
+                } else if (mode == 1 && !colorHit) {
+                    colorPresent = false
+                } else if (mode == 2) {
+                    if (colorHit && !colorPresent) {
+                        tapX = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW-1)
+                        tapY = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH-1)
+                        XRecordAccessibilityService.startHold(tapX, tapY)
+                        colorPresent = true
+                        status?.text = "XRECORD • УДЕРЖАНИЕ"
+                    } else if (!colorHit && colorPresent) {
+                        XRecordAccessibilityService.releaseHold()
+                        colorPresent = false
+                        status?.text = "XRECORD • ЦВЕТ НЕ НАЙДЕН"
+                    }
+                }
                 val old = previous
                 if (old != null && old.size == points.size) {
                     var diff = 0L
@@ -208,7 +270,7 @@ class XRecordCaptureService : Service() {
                     val avg = (diff / (points.size*3)).toInt()
                     val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
                     sensitivity = prefs.getInt("sensitivity", sensitivity).coerceIn(1, 60)
-                    if (avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
+                    if (mode == 0 && avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
                         lastDetection=System.currentTimeMillis()
                         count++
                         val latencyMs = (SystemClock.elapsedRealtime() - sampleStarted).toInt()
@@ -244,6 +306,7 @@ class XRecordCaptureService : Service() {
 
     override fun onDestroy() {
         playing=false
+        XRecordAccessibilityService.releaseHold()
         XRecordAccessibilityService.disarm()
         handler?.removeCallbacksAndMessages(null)
         try { wm?.removeView(panel) } catch (_: Exception) {}

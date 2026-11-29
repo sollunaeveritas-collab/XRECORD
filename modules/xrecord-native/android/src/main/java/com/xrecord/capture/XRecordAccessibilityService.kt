@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -40,10 +41,15 @@ class XRecordAccessibilityService : AccessibilityService() {
             return service.dispatchTap(x.toFloat(), y.toFloat())
         }
         fun showPointPicker(): Boolean = instance?.showPicker() ?: false
+        fun startHold(x: Int, y: Int): Boolean = instance?.dispatchHold(x.toFloat(), y.toFloat()) ?: false
+        fun releaseHold() { instance?.releaseActiveHold() }
     }
 
     private var pickerView: View? = null
     private var windowManager: WindowManager? = null
+    private var holdStroke: GestureDescription.StrokeDescription? = null
+    private var holdX = 0f
+    private var holdY = 0f
 
     override fun onServiceConnected() { super.onServiceConnected(); instance = this }
 
@@ -140,11 +146,41 @@ class XRecordAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun dispatchHold(x: Float, y: Float): Boolean {
+        if (!armed || Build.VERSION.SDK_INT < 26) return false
+        releaseActiveHold()
+        holdX = x; holdY = y
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 800, true)
+        holdStroke = stroke
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                val current = holdStroke ?: return
+                val continuationPath = Path().apply { moveTo(holdX, holdY) }
+                val next = current.continueStroke(continuationPath, 0, 800, true)
+                holdStroke = next
+                dispatchGesture(GestureDescription.Builder().addStroke(next).build(), this, Handler(Looper.getMainLooper()))
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) { holdStroke = null }
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    private fun releaseActiveHold() {
+        val current = holdStroke ?: return
+        try {
+            val path = Path().apply { moveTo(holdX, holdY) }
+            val finalStroke = current.continueStroke(path, 0, 1, false)
+            holdStroke = null
+            dispatchGesture(GestureDescription.Builder().addStroke(finalStroke).build(), null, Handler(Looper.getMainLooper()))
+        } catch (_: Exception) { holdStroke = null }
+    }
+
     private fun dispatchTap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 70)).build()
         return dispatchGesture(gesture, null, Handler(Looper.getMainLooper()))
     }
-    override fun onInterrupt() { disarm() }
-    override fun onDestroy() { closePicker(); if (instance === this) instance = null; disarm(); super.onDestroy() }
+    override fun onInterrupt() { releaseActiveHold(); disarm() }
+    override fun onDestroy() { closePicker(); releaseActiveHold(); if (instance === this) instance = null; disarm(); super.onDestroy() }
 }
