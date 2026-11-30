@@ -53,6 +53,50 @@ class XRecordCaptureService : Service() {
     private var tapDelayMs = 0
     @Volatile private var mode = 0 // 0=change, 1=color tap, 2=color hold
     private var colorPresent = false
+    private var colorHitFrames = 0
+    private var colorMissFrames = 0
+
+    // RGB Euclidean distance is stricter than independent per-channel checks.
+    private fun isPaletteColor(pixel: Int, palette: IntArray, tolerance: Int): Boolean {
+        val r = (pixel shr 16) and 255
+        val g = (pixel shr 8) and 255
+        val b = pixel and 255
+        val maxDistanceSquared = tolerance * tolerance
+        return palette.any { target ->
+            val dr = r - ((target shr 16) and 255)
+            val dg = g - ((target shr 8) and 255)
+            val db = b - (target and 255)
+            dr * dr + dg * dg + db * db <= maxDistanceSquared
+        }
+    }
+
+    private fun samplePaletteMatch(
+        buffer: java.nio.ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
+        centerX: Int,
+        centerY: Int,
+        palette: IntArray,
+        tolerance: Int
+    ): Boolean {
+        var matches = 0
+        var samples = 0
+        // A 3x3 patch prevents a single coincidental pixel from triggering.
+        for (dy in -1..1) for (dx in -1..1) {
+            val x = (centerX + dx * 6).coerceIn(0, screenW - 1)
+            val y = (centerY + dy * 6).coerceIn(0, screenH - 1)
+            val index = y * rowStride + x * pixelStride
+            if (index >= 0 && index + 2 < buffer.capacity()) {
+                val r = buffer.get(index).toInt() and 255
+                val g = buffer.get(index + 1).toInt() and 255
+                val b = buffer.get(index + 2).toInt() and 255
+                val pixel = (r shl 16) or (g shl 8) or b
+                samples++
+                if (isPaletteColor(pixel, palette, tolerance)) matches++
+            }
+        }
+        return samples >= 7 && matches >= 6
+    }
 
     private val loop = object : Runnable {
         override fun run() {
@@ -183,6 +227,8 @@ class XRecordCaptureService : Service() {
         getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("mode", mode).apply()
         previous = null
         colorPresent = false
+        colorHitFrames = 0
+        colorMissFrames = 0
         XRecordAccessibilityService.releaseHold()
         status?.text = "XRECORD • " + arrayOf("ИЗМЕНЕНИЕ", "ЦВЕТ", "УДЕРЖАНИЕ")[mode]
     }
@@ -193,7 +239,12 @@ class XRecordCaptureService : Service() {
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "XRECORD • PLAY" else "XRECORD • PAUSE"
         play?.text = if (value) "Ⅱ" else "▶"
-        if (!value) { XRecordAccessibilityService.releaseHold(); colorPresent = false }
+        if (!value) {
+            XRecordAccessibilityService.releaseHold()
+            colorPresent = false
+            colorHitFrames = 0
+            colorMissFrames = 0
+        }
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification(if (value) "Обнаружение включено" else "Пауза"))
     }
@@ -228,13 +279,20 @@ class XRecordCaptureService : Service() {
                     0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
                     0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
                 )
-                val tolerance = prefsColor.getInt("color_tolerance", 24).coerceIn(1, 100)
-                val center = points[12]
-                val colorHit = targetColors.any { target ->
-                    abs(((center shr 16) and 255) - ((target shr 16) and 255)) <= tolerance &&
-                    abs(((center shr 8) and 255) - ((target shr 8) and 255)) <= tolerance &&
-                    abs((center and 255) - (target and 255)) <= tolerance
+                // Default tolerance 14 (instead of the former loose 24-per-channel cube).
+                // Require 6 of 9 neighboring pixels and 3 consecutive matching frames.
+                val tolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
+                val rawColorHit = samplePaletteMatch(
+                    buffer, rowStride, pixelStride, cx, cy, targetColors, tolerance
+                )
+                if (rawColorHit) {
+                    colorHitFrames++
+                    colorMissFrames = 0
+                } else {
+                    colorMissFrames++
+                    colorHitFrames = 0
                 }
+                val colorHit = if (colorPresent) colorMissFrames < 3 else colorHitFrames >= 3
                 if (mode == 1 && colorHit && !colorPresent) {
                     lastDetection = System.currentTimeMillis()
                     count++
@@ -243,7 +301,7 @@ class XRecordCaptureService : Service() {
                     XRecordAccessibilityService.tap(tapX, tapY)
                     colorPresent = true
                     status?.text = "XRECORD • ЦВЕТ #$count"
-                } else if (mode == 1 && !colorHit) {
+                } else if (mode == 1 && !colorHit && colorPresent) {
                     colorPresent = false
                 } else if (mode == 2) {
                     if (colorHit && !colorPresent) {
