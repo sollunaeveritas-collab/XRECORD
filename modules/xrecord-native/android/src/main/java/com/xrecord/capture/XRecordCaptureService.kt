@@ -40,6 +40,7 @@ class XRecordCaptureService : Service() {
     private var panel: LinearLayout? = null
     private var status: TextView? = null
     private var play: Button? = null
+    private var minimized = false
     private var previous: IntArray? = null
     private var lastDetection = 0L
     private var screenW = 0
@@ -145,7 +146,8 @@ class XRecordCaptureService : Service() {
             tapX = prefs.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
             tapY = prefs.getInt("tap_y", (screenH * 2 / 3)).coerceIn(0, screenH - 1)
             tapDelayMs = prefs.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
-            mode = prefs.getInt("mode", 0).coerceIn(0, 2)
+            mode = 0
+            prefs.edit().putInt("mode", 0).apply()
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
             projection = manager.getMediaProjection(code, data)
             projection?.registerCallback(object : MediaProjection.Callback() {
@@ -168,43 +170,80 @@ class XRecordCaptureService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(7, 5, 7, 5)
-            setBackgroundColor(0xEE171C26.toInt())
+            setPadding(9, 7, 9, 7)
+            setBackgroundColor(0xF0181F2B.toInt())
+            elevation = 12f
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val heading = TextView(this).apply {
-            text = "XRECORD • PAUSE"
-            textSize = 11f
+            text = "XRECORD"
+            textSize = 12f
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(7, 4, 7, 5)
+            setPadding(5, 5, 10, 5)
         }
-        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun modeButton(label: String, value: Int): Button {
-            return Button(this).apply {
-                text = label
-                textSize = 10f
-                isAllCaps = false
-                minWidth = 0
-                setPadding(2, 0, 2, 0)
-                setOnClickListener { setMode(value) }
-            }
+        val modeLabel = TextView(this).apply {
+            text = "С ИЗМЕНЕНИЕМ"
+            textSize = 9f
+            setTextColor(0xFF9EADBF.toInt())
+            setPadding(3, 5, 8, 5)
         }
-        modes.addView(modeButton("ИЗМ", 0))
-        modes.addView(modeButton("ЦВЕТ", 1))
-        modes.addView(modeButton("УДЕРЖ", 2))
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val playButton = Button(this).apply { text = "▶"; textSize = 15f; minWidth = 42; isAllCaps = false }
+        val playButton = Button(this).apply {
+            text = "▶"
+            textSize = 15f
+            minWidth = 42
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+        }
         playButton.setOnClickListener { setPlaying(!playing) }
-        val stopButton = Button(this).apply { text = "■"; textSize = 15f; minWidth = 42; isAllCaps = false }
-        stopButton.setOnClickListener { stopSelf() }
-        controls.addView(playButton); controls.addView(stopButton)
-        box.addView(heading); box.addView(modes); box.addView(controls)
+        val minimizeButton = Button(this).apply {
+            text = "—"
+            textSize = 15f
+            minWidth = 34
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+        }
+        val closeButton = Button(this).apply {
+            text = "×"
+            textSize = 17f
+            minWidth = 32
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+        }
+        header.addView(heading)
+        header.addView(modeLabel)
+        header.addView(playButton)
+        header.addView(minimizeButton)
+        header.addView(closeButton)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(5, 4, 5, 2)
+        }
+        val state = TextView(this).apply {
+            text = "ПАУЗА"
+            textSize = 10f
+            setTextColor(0xFF9EADBF.toInt())
+        }
+        content.addView(state)
+        box.addView(header)
+        box.addView(content)
+        minimizeButton.setOnClickListener {
+            minimized = !minimized
+            content.visibility = if (minimized) View.GONE else View.VISIBLE
+            modeLabel.visibility = if (minimized) View.GONE else View.VISIBLE
+            minimizeButton.text = if (minimized) "□" else "—"
+            heading.text = if (minimized) "X" else "XRECORD"
+        }
+        closeButton.setOnClickListener { stopSelf() }
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 170 }
-        heading.setOnTouchListener(object : View.OnTouchListener {
+        header.setOnTouchListener(object : View.OnTouchListener {
             var rawX = 0f; var rawY = 0f; var oldX = 0; var oldY = 0
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
@@ -219,25 +258,30 @@ class XRecordCaptureService : Service() {
                 return false
             }
         })
-        try { wm?.addView(box, params); panel=box; status=heading; play=playButton } catch (_: Exception) {}
+        try {
+            wm?.addView(box, params)
+            panel = box
+            status = state
+            play = playButton
+        } catch (_: Exception) {}
     }
 
     private fun setMode(value: Int) {
-        mode = value.coerceIn(0, 2)
+        mode = 0
         getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("mode", mode).apply()
         previous = null
         colorPresent = false
         colorHitFrames = 0
         colorMissFrames = 0
         XRecordAccessibilityService.releaseHold()
-        status?.text = "XRECORD • " + arrayOf("ИЗМЕНЕНИЕ", "ЦВЕТ", "УДЕРЖАНИЕ")[mode]
+        status?.text = "С ИЗМЕНЕНИЕМ"
     }
 
     private fun setPlaying(value: Boolean) {
         playing = value
         previous = null
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
-        status?.text = if (value) "XRECORD • PLAY" else "XRECORD • PAUSE"
+        status?.text = if (value) "АКТИВНО" else "ПАУЗА"
         play?.text = if (value) "Ⅱ" else "▶"
         if (!value) {
             XRecordAccessibilityService.releaseHold()
@@ -274,7 +318,7 @@ class XRecordCaptureService : Service() {
             }
             if (points.isNotEmpty()) {
                 val prefsColor = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
-                mode = prefsColor.getInt("mode", mode).coerceIn(0, 2)
+                mode = 0
                 val targetColors = intArrayOf(
                     0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
                     0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
@@ -348,11 +392,11 @@ class XRecordCaptureService : Service() {
                                 .putExtra("latencyMs", totalMs))
                         }
                         if (tapDelayMs > 0) handler?.postDelayed(performTap, tapDelayMs.toLong()) else performTap.run()
-                        status?.text = "XRECORD • #$count"
+                        status?.text = "ОБНАРУЖЕНО: #$count"
                         getSystemService(NotificationManager::class.java)
                             .notify(NOTIFICATION_ID, notification("Изменение #$count • Δ $avg"))
                         handler?.postDelayed({
-                            status?.text = if (playing) "XRECORD • PLAY" else "XRECORD • PAUSE"
+                            status?.text = if (playing) "АКТИВНО" else "ПАУЗА"
                         }, 700)
                     }
                 }
