@@ -7,6 +7,8 @@ declare const XRecordNative: {
   stopMonitoring(): Promise<boolean>;
   setTapPoint(x: number, y: number): Promise<boolean>;
   setSensitivity(value: number): Promise<number>;
+  setDotSettings(size: number, opacity: number, offsetX: number, offsetY: number): Promise<boolean>;
+  setDotMode(enabled: boolean): Promise<boolean>;
   setTapDelay(value: number): Promise<number>;
   openPointPicker(): Promise<boolean>;
   openAccessibilitySettings(): Promise<boolean>;
@@ -16,3 +18,4 @@ declare const XRecordNative: {
   isAvailable: boolean;
 };
 export default XRecordNative;
+
