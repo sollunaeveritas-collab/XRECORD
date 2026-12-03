@@ -63,3 +63,8 @@ This source has not been compiled or device-tested in this environment. It is a 
 - Keeps sensitivity control and frame processing diagnostics from 2.4.
 - Requires the XRecord AccessibilityService to be enabled; `tapSent` reports dispatch acceptance, not guaranteed app response.
 - Intended for testing apps/games you own or are authorized to test.
+
+## XRecord 2.6.2 — floating panel
+- Floating controls now expose only the “С ИЗМЕНЕНИЕМ” detection mode.
+- The overlay has a dedicated PLAY/PAUSE control, a minimize/restore control, and a small close button.
+- The panel remains draggable; closing it stops the capture service.
