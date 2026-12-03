@@ -30,6 +30,9 @@ class XRecordCaptureService : Service() {
         const val EXTRA_DATA = "resultData"
         private const val CHANNEL = "xrecord_monitor"
         private const val NOTIFICATION_ID = 7401
+        const val ACTION_DOT_START = "com.xrecord.DOT_START"
+        const val ACTION_DOT_STOP = "com.xrecord.DOT_STOP"
+        const val ACTION_DOT_REFRESH = "com.xrecord.DOT_REFRESH"
     }
 
     private var projection: MediaProjection? = null
@@ -40,6 +43,9 @@ class XRecordCaptureService : Service() {
     private var panel: LinearLayout? = null
     private var status: TextView? = null
     private var play: Button? = null
+    private var dotButton: Button? = null
+    private var dotView: View? = null
+    private var dotEnabled = false
     private var minimized = false
     private var previous: IntArray? = null
     private var lastDetection = 0L
@@ -111,6 +117,9 @@ class XRecordCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_DOT_START -> { setDotEnabled(true); return START_STICKY }
+            ACTION_DOT_STOP -> { setDotEnabled(false); if (projection == null) stopSelf(); return START_NOT_STICKY }
+            ACTION_DOT_REFRESH -> { refreshCenterDot(); if (projection == null && !dotEnabled) stopSelf(); return START_NOT_STICKY }
             ACTION_START -> {
                 createChannel()
                 startForeground(NOTIFICATION_ID, notification("Захват экрана запущен"))
@@ -161,6 +170,7 @@ class XRecordCaptureService : Service() {
             handler = Handler(Looper.getMainLooper())
             showPanel()
             setPlaying(false)
+            if (getSharedPreferences("xrecord", Context.MODE_PRIVATE).getBoolean("dot_enabled", false)) setDotEnabled(true)
             handler?.post(loop)
         } catch (_: Exception) { stopSelf() }
     }
@@ -169,72 +179,41 @@ class XRecordCaptureService : Service() {
         if (!Settings.canDrawOverlays(this)) return
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(9, 7, 9, 7)
-            setBackgroundColor(0xF0181F2B.toInt())
-            elevation = 12f
-        }
-        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(6, 5, 6, 5)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF0181F2B.toInt()); cornerRadius = 14f
+                setStroke(1, 0xFF394557.toInt())
+            }
+            elevation = 12f
         }
-        val heading = TextView(this).apply {
-            text = "XRECORD"
-            textSize = 12f
+        fun compactButton(label: String): Button = Button(this).apply {
+            text = label; textSize = 14f; minWidth = 38; minimumWidth = 38
+            minHeight = 38; minimumHeight = 38; isAllCaps = false
+            setPadding(0, 0, 0, 0)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF293648.toInt())
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(5, 5, 10, 5)
         }
-        val modeLabel = TextView(this).apply {
-            text = "С ИЗМЕНЕНИЕМ"
-            textSize = 9f
-            setTextColor(0xFF9EADBF.toInt())
-            setPadding(3, 5, 8, 5)
-        }
-        val playButton = Button(this).apply {
-            text = "▶"
-            textSize = 15f
-            minWidth = 42
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-        }
-        playButton.setOnClickListener { setPlaying(!playing) }
-        val minimizeButton = Button(this).apply {
-            text = "—"
-            textSize = 15f
-            minWidth = 34
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-        }
-        val closeButton = Button(this).apply {
-            text = "×"
-            textSize = 17f
-            minWidth = 32
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-        }
-        header.addView(heading)
-        header.addView(modeLabel)
-        header.addView(playButton)
-        header.addView(minimizeButton)
-        header.addView(closeButton)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(5, 4, 5, 2)
-        }
-        val state = TextView(this).apply {
-            text = "ПАУЗА"
-            textSize = 10f
-            setTextColor(0xFF9EADBF.toInt())
-        }
-        content.addView(state)
-        box.addView(header)
-        box.addView(content)
+        val firstButton = compactButton("▶")
+        firstButton.contentDescription = "Запуск или пауза режима изменения"
+        firstButton.setOnClickListener { setPlaying(!playing) }
+        val secondButton = compactButton("▶")
+        secondButton.contentDescription = "Показать или скрыть центральную точку"
+        secondButton.setOnClickListener { setDotEnabled(!dotEnabled) }
+        val minimizeButton = compactButton("—")
+        val closeButton = compactButton("×")
+        box.addView(firstButton)
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(5, 1) })
+        box.addView(secondButton)
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(5, 1) })
+        box.addView(minimizeButton)
+        box.addView(closeButton)
         minimizeButton.setOnClickListener {
             minimized = !minimized
-            content.visibility = if (minimized) View.GONE else View.VISIBLE
-            modeLabel.visibility = if (minimized) View.GONE else View.VISIBLE
+            firstButton.visibility = if (minimized) View.GONE else View.VISIBLE
+            secondButton.visibility = if (minimized) View.GONE else View.VISIBLE
             minimizeButton.text = if (minimized) "□" else "—"
-            heading.text = if (minimized) "X" else "XRECORD"
         }
         closeButton.setOnClickListener { stopSelf() }
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
@@ -243,7 +222,7 @@ class XRecordCaptureService : Service() {
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 170 }
-        header.setOnTouchListener(object : View.OnTouchListener {
+        box.setOnTouchListener(object : View.OnTouchListener {
             var rawX = 0f; var rawY = 0f; var oldX = 0; var oldY = 0
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
@@ -261,8 +240,8 @@ class XRecordCaptureService : Service() {
         try {
             wm?.addView(box, params)
             panel = box
-            status = state
-            play = playButton
+            play = firstButton
+            dotButton = secondButton
         } catch (_: Exception) {}
     }
 
@@ -291,6 +270,55 @@ class XRecordCaptureService : Service() {
         }
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification(if (value) "Обнаружение включено" else "Пауза"))
+    }
+
+
+    private fun setDotEnabled(enabled: Boolean) {
+        dotEnabled = enabled
+        dotButton?.text = if (enabled) "Ⅱ" else "▶"
+        if (enabled) showCenterDot() else removeCenterDot()
+        getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putBoolean("dot_enabled", enabled).apply()
+    }
+
+    private fun showCenterDot() {
+        if (dotView != null || !Settings.canDrawOverlays(this)) return
+        val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+        val sizeDp = prefs.getInt("dot_size", 5).coerceIn(2, 20)
+        val alpha = prefs.getInt("dot_opacity", 100).coerceIn(10, 100)
+        val offsetX = prefs.getInt("dot_offset_x", 0).coerceIn(-500, 500)
+        val offsetY = prefs.getInt("dot_offset_y", 0).coerceIn(-500, 500)
+        val px = (sizeDp * resources.displayMetrics.density).toInt().coerceAtLeast(2)
+        val dot = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.WHITE)
+                setSize(px, px)
+            }
+            this.alpha = alpha / 100f
+        }
+        val params = WindowManager.LayoutParams(
+            px, px,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            x = (offsetX * resources.displayMetrics.density).toInt()
+            y = (offsetY * resources.displayMetrics.density).toInt()
+        }
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(dot, params)
+            dotView = dot
+        } catch (_: Exception) { dotView = null }
+    }
+
+    private fun removeCenterDot() {
+        try { dotView?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) } } catch (_: Exception) {}
+        dotView = null
+    }
+
+    private fun refreshCenterDot() {
+        if (dotEnabled) { removeCenterDot(); showCenterDot() }
     }
 
     private fun sampleFrame() {
@@ -412,6 +440,7 @@ class XRecordCaptureService : Service() {
         XRecordAccessibilityService.disarm()
         handler?.removeCallbacksAndMessages(null)
         try { wm?.removeView(panel) } catch (_: Exception) {}
+        removeCenterDot()
         display?.release()
         reader?.close()
         projection?.stop()

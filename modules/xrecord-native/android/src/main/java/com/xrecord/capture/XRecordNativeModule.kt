@@ -118,6 +118,28 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun setDotSettings(size: Int, opacity: Int, offsetX: Int, offsetY: Int, p: Promise) {
+        val prefs = ctx.getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt("dot_size", size.coerceIn(2, 20))
+            .putInt("dot_opacity", opacity.coerceIn(10, 100))
+            .putInt("dot_offset_x", offsetX.coerceIn(-500, 500))
+            .putInt("dot_offset_y", offsetY.coerceIn(-500, 500))
+            .apply()
+        try { ctx.startService(Intent(ctx, XRecordCaptureService::class.java).setAction(XRecordCaptureService.ACTION_DOT_REFRESH)) } catch (_: Exception) {}
+        p.resolve(true)
+    }
+
+    @ReactMethod
+    fun setDotMode(enabled: Boolean, p: Promise) {
+        val action = if (enabled) XRecordCaptureService.ACTION_DOT_START else XRecordCaptureService.ACTION_DOT_STOP
+        try {
+            ctx.startService(Intent(ctx, XRecordCaptureService::class.java).setAction(action))
+            p.resolve(true)
+        } catch (e: Exception) { p.reject("DOT_MODE", e) }
+    }
+
+    @ReactMethod
     fun openPointPicker(p: Promise) {
         val opened = XRecordAccessibilityService.showPointPicker()
         if (opened) p.resolve(true) else p.reject("ACCESSIBILITY_UNAVAILABLE", "Включите XRecord в специальных возможностях Android")
