@@ -68,12 +68,12 @@ class XRecordAccessibilityService : AccessibilityService() {
             val metrics = resources.displayMetrics
             val xRatio = prefs.getFloat("tap_x_ratio", -1f)
             val yRatio = prefs.getFloat("tap_y_ratio", -1f)
-            val initialX = (if (xRatio >= 0f) xRatio.coerceIn(0f, 1f) * (metrics.widthPixels - 1)
-                else prefs.getInt("tap_x", metrics.widthPixels / 2).toFloat()).toInt()
-                .coerceIn(24, (metrics.widthPixels - 24).coerceAtLeast(24))
-            val initialY = (if (yRatio >= 0f) yRatio.coerceIn(0f, 1f) * (metrics.heightPixels - 1)
-                else prefs.getInt("tap_y", metrics.heightPixels / 2).toFloat()).toInt()
-                .coerceIn(24, (metrics.heightPixels - 120).coerceAtLeast(24))
+            val initialXValue = if (xRatio >= 0f) xRatio.coerceIn(0f, 1f) * (metrics.widthPixels - 1)
+                else prefs.getInt("tap_x", metrics.widthPixels / 2).toFloat()
+            val initialYValue = if (yRatio >= 0f) yRatio.coerceIn(0f, 1f) * (metrics.heightPixels - 1)
+                else prefs.getInt("tap_y", metrics.heightPixels / 2).toFloat()
+            val initialX = initialXValue.toInt().coerceIn(24, (metrics.widthPixels - 24).coerceAtLeast(24))
+            val initialY = initialYValue.toInt().coerceIn(24, (metrics.heightPixels - 120).coerceAtLeast(24))
             val root = FrameLayout(this).apply { setBackgroundColor(0x33000000) }
             val marker = TargetMarker(this, initialX.toFloat(), initialY.toFloat())
             root.addView(marker, FrameLayout.LayoutParams(-1, -1))
