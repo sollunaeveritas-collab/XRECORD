@@ -35,7 +35,7 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
                 putDouble("timestamp", intent.getLongExtra("timestamp", 0L).toDouble())
                 putInt("difference", intent.getIntExtra("difference", 0))
                 putInt("count", intent.getIntExtra("count", 0))
-                putBoolean("tapSent", false)
+                putBoolean("tapSent", intent.getBooleanExtra("tapSent", false))
                 putInt("latencyMs", intent.getIntExtra("latencyMs", 0))
             }
             ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
