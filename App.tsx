@@ -424,7 +424,7 @@ export default function App() {
               <Text style={styles.previewCloseText}>■</Text>
             </View>
           </View>
-          <Text style={styles.helperBlock}>Перетащи любую кнопку — все три переместятся вместе. Положение сохраняется автоматически.</Text>
+          <Text style={styles.helperBlock}>Каждую кнопку можно перемещать отдельно. Положение каждой сохраняется автоматически.</Text>
           <View style={styles.fieldRow}>
             {field("Размер кнопок (44–84 dp)", panelButtonSize, setPanelButtonSize, 2)}
             {field("Непрозрачность (0–100%)", panelOpacity, setPanelOpacity, 3)}
