@@ -412,7 +412,7 @@ export default function App() {
 
         <Text style={styles.sectionTitle}>ПЛАВАЮЩАЯ ПАНЕЛЬ</Text>
         <View style={styles.card}>
-          <Text style={styles.cardLead}>Плавающие кнопки: прицел, режим изменения и остановка. Их можно перемещать вместе. Непрозрачность 0% делает их невидимыми, но они остаются нажимаемыми.</Text>
+          <Text style={styles.cardLead}>Три отдельные квадратные кнопки: прицел, запуск/пауза и стоп. Каждую можно перемещать независимо. При прозрачности 0% кнопка остаётся нажимаемой.</Text>
           <View style={styles.panelPreview}>
             {[
               { icon: "◎", color: "#536579" },
@@ -424,12 +424,13 @@ export default function App() {
                 height: numberValue(panelButtonSize, 44, 84, 56),
                 opacity: numberValue(panelOpacity, 0, 100, 95) / 100,
                 backgroundColor: item.color,
+                borderRadius: 9,
               }]}>
                 <Text style={styles.previewPlayText}>{item.icon}</Text>
               </View>
             ))}
           </View>
-          <Text style={styles.helperBlock}>Каждую кнопку можно перемещать отдельно. Положение каждой сохраняется автоматически.</Text>
+          <Text style={styles.helperBlock}>Это три независимых плавающих кубика. Перемещай каждый отдельно — положение сохраняется.</Text>
           <View style={styles.fieldRow}>
             {field("Размер кнопок (44–84 dp)", panelButtonSize, setPanelButtonSize, 2)}
             {field("Непрозрачность (0–100%)", panelOpacity, setPanelOpacity, 3)}
