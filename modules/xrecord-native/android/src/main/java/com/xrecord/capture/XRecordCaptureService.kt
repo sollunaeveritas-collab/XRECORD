@@ -292,41 +292,50 @@ class XRecordCaptureService : Service() {
             y = prefs.getInt("panel_y", 170).coerceAtLeast(0)
         }
 
-        row.setOnTouchListener(object : View.OnTouchListener {
-            var downX = 0f
-            var downY = 0f
-            var startX = 0
-            var startY = 0
-            var dragged = false
-            val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = e.rawX; downY = e.rawY
-                        startX = params.x; startY = params.y
-                        dragged = false
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = e.rawX - downX
-                        val dy = e.rawY - downY
-                        if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
-                        if (dragged) {
-                            params.x = (startX - dx.toInt()).coerceAtLeast(0)
-                            params.y = (startY + dy.toInt()).coerceAtLeast(0)
-                            try { wm?.updateViewLayout(row, params) } catch (_: Exception) {}
+        fun attachDragTouch(view: View) {
+            view.setOnTouchListener(object : View.OnTouchListener {
+                var downX = 0f
+                var downY = 0f
+                var startX = 0
+                var startY = 0
+                var dragged = false
+                val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
+                override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = e.rawX; downY = e.rawY
+                            startX = params.x; startY = params.y
+                            dragged = false
+                            return false
                         }
-                        return true
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = e.rawX - downX
+                            val dy = e.rawY - downY
+                            if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
+                            if (dragged) {
+                                params.x = (startX - dx.toInt()).coerceAtLeast(0)
+                                params.y = (startY + dy.toInt()).coerceAtLeast(0)
+                                try { wm?.updateViewLayout(row, params) } catch (_: Exception) {}
+                                return true
+                            }
+                            return false
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (dragged) {
+                                prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
+                                return true
+                            }
+                            return false
+                        }
+                        MotionEvent.ACTION_CANCEL -> return dragged
                     }
-                    MotionEvent.ACTION_UP -> {
-                        if (dragged) prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
-                        return true
-                    }
-                    MotionEvent.ACTION_CANCEL -> return true
+                    return dragged
                 }
-                return true
-            }
-        })
+            })
+        }
+        attachDragTouch(aimButton)
+        attachDragTouch(modeButton)
+        attachDragTouch(stopButton)
 
         try {
             wm?.addView(row, params)
