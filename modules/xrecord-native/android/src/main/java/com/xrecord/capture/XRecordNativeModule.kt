@@ -216,7 +216,7 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
     @ReactMethod
     fun openPointPicker(p: Promise) {
         val opened = XRecordAccessibilityService.showPointPicker()
-        if (opened) p.resolve(true) else p.reject("ACCESSIBILITY_UNAVAILABLE", "Включите XRecord в специальных возможностях Android")
+        if (opened) p.resolve(true) else p.reject("ACCESSIBILITY_UNAVAILABLE", "Включите XRecorder в специальных возможностях Android")
     }
 
     @ReactMethod
