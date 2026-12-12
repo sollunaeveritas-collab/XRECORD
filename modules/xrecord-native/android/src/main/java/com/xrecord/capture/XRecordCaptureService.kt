@@ -52,7 +52,10 @@ class XRecordCaptureService : Service() {
     private var panel: LinearLayout? = null
     private var status: TextView? = null
     private var play: TextView? = null
+    private var dotControl: TextView? = null
+    private var stopControl: TextView? = null
     private var dotView: View? = null
+    private val settingsPrefs by lazy { getSharedPreferences("xrecord", Context.MODE_PRIVATE) }
     private var dotEnabled = false
     private val currentPixels = IntArray(25)
     private val previousPixels = IntArray(25)
@@ -124,8 +127,9 @@ class XRecordCaptureService : Service() {
 
     private val loop = object : Runnable {
         override fun run() {
-            if (playing) sampleFrame()
-            handler?.postDelayed(this, if (playing) 70L else 250L)
+            if (!playing) return
+            sampleFrame()
+            if (playing) handler?.postDelayed(this, 70L)
         }
     }
 
@@ -189,7 +193,7 @@ class XRecordCaptureService : Service() {
             screenW = m.widthPixels
             screenH = m.heightPixels
             density = m.densityDpi
-            val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+            val prefs = settingsPrefs
             sensitivity = prefs.getInt("sensitivity", 5).coerceIn(1, 60)
             val storedXRatio = prefs.getFloat("tap_x_ratio", -1f)
             val storedYRatio = prefs.getFloat("tap_y_ratio", -1f)
@@ -226,56 +230,51 @@ class XRecordCaptureService : Service() {
     private fun showPanel() {
         if (!Settings.canDrawOverlays(this)) return
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+        val prefs = settingsPrefs
         val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
-        val opacity = prefs.getInt("panel_opacity", 95).coerceIn(20, 100)
-        val closeSize = (buttonSize * 0.72f).toInt().coerceAtLeast(36)
-        val mainWidth = (buttonSize * 2.15f).toInt()
+        val opacity = prefs.getInt("panel_opacity", 95).coerceIn(0, 100)
         val savedX = prefs.getInt("panel_x", 18).coerceAtLeast(0)
         val savedY = prefs.getInt("panel_y", 170).coerceAtLeast(0)
+        val gap = (buttonSize * 0.12f).toInt().coerceAtLeast(5)
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
         }
-
-        val mainButton = TextView(this).apply {
-            text = if (playing) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
-            textSize = (buttonSize * 0.22f).coerceIn(11f, 18f)
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (playing) 0xFFE05B67.toInt() else 0xFF18A879.toInt())
-                cornerRadius = buttonSize * 0.28f
-                setStroke(1, 0x55FFFFFF)
+        fun makeControl(label: String, color: Int, description: String, textScale: Float = 0.24f): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = (buttonSize * textScale).coerceIn(12f, 19f)
+                gravity = Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(color)
+                    cornerRadius = buttonSize * 0.24f
+                    setStroke(1, 0x55FFFFFF)
+                }
+                alpha = opacity / 100f
+                isClickable = true
+                isFocusable = true
+                contentDescription = description
             }
-            alpha = opacity / 100f
-            isClickable = true
-            contentDescription = "Плей или пауза XRecorder"
+
+        val aimButton = makeControl(if (dotEnabled) "●" else "◎", 0xFF52657A.toInt(), "Включить или выключить прицел", 0.42f).apply {
+            setOnClickListener { setDotEnabled(!dotEnabled) }
+        }
+        val modeButton = makeControl(if (playing) "Ⅱ  ИЗМ." else "▶  ИЗМ.", if (playing) 0xFFE05B67.toInt() else 0xFF18A879.toInt(), "Включить или приостановить режим изменения").apply {
             setOnClickListener { setPlaying(!playing) }
         }
-
-        val closeButton = TextView(this).apply {
-            text = "×"
-            textSize = (buttonSize * 0.43f).coerceIn(22f, 34f)
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF273444.toInt())
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setStroke(1, 0x66FFFFFF)
-            }
-            alpha = opacity / 100f
-            isClickable = true
-            contentDescription = "Закрыть XRecorder"
+        val stopButton = makeControl("■", 0xFFB74752.toInt(), "Остановить XRecorder", 0.36f).apply {
             setOnClickListener { stopSelf() }
         }
 
-        box.addView(mainButton, LinearLayout.LayoutParams(mainWidth, buttonSize))
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(8, 1) })
-        box.addView(closeButton, LinearLayout.LayoutParams(closeSize, closeSize))
+        box.addView(aimButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
+        box.addView(modeButton, LinearLayout.LayoutParams((buttonSize * 1.65f).toInt(), buttonSize))
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
+        box.addView(stopButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
 
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
@@ -312,9 +311,8 @@ class XRecordCaptureService : Service() {
                             return true
                         }
                         MotionEvent.ACTION_UP -> {
-                            if (dragged) {
-                                prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
-                            } else v.performClick()
+                            if (dragged) prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
+                            else v.performClick()
                             return true
                         }
                         MotionEvent.ACTION_CANCEL -> return true
@@ -323,13 +321,15 @@ class XRecordCaptureService : Service() {
                 }
             })
         }
-        attachDragTouch(mainButton)
-        attachDragTouch(closeButton)
-
+        attachDragTouch(aimButton)
+        attachDragTouch(modeButton)
+        attachDragTouch(stopButton)
         try {
             wm?.addView(box, params)
             panel = box
-            play = mainButton
+            dotControl = aimButton
+            play = modeButton
+            stopControl = stopButton
         } catch (_: Exception) {}
     }
 
@@ -337,16 +337,20 @@ class XRecordCaptureService : Service() {
         try { panel?.let { wm?.removeView(it) } } catch (_: Exception) {}
         panel = null
         play = null
+        dotControl = null
+        stopControl = null
         showPanel()
     }
 
     private fun setPlaying(value: Boolean) {
         playing = value
+        handler?.removeCallbacks(loop)
+        if (value) handler?.post(loop)
         hasPreviousPixels = false
         previousPixelCount = 0
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "АКТИВНО" else "ПАУЗА"
-        play?.text = if (value) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
+        play?.text = if (value) "Ⅱ  ИЗМ." else "▶  ИЗМ."
         (play?.background as? android.graphics.drawable.GradientDrawable)?.setColor(
             if (value) 0xFFE05B67.toInt() else 0xFF18A879.toInt()
         )
@@ -369,14 +373,18 @@ class XRecordCaptureService : Service() {
     private fun setDotEnabled(enabled: Boolean) {
         dotEnabled = enabled
         if (enabled) showCenterDot() else removeCenterDot()
-        getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putBoolean("dot_enabled", enabled).apply()
+        settingsPrefs.edit().putBoolean("dot_enabled", enabled).apply()
+        dotControl?.text = if (enabled) "●" else "◎"
+        (dotControl?.background as? android.graphics.drawable.GradientDrawable)?.setColor(
+            if (enabled) 0xFF238A70.toInt() else 0xFF52657A.toInt()
+        )
     }
 
     private fun showCenterDot() {
         if (dotView != null || !Settings.canDrawOverlays(this)) return
-        val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+        val prefs = settingsPrefs
         val sizeDp = prefs.getInt("dot_size", 4).coerceIn(2, 20)
-        val alpha = prefs.getInt("dot_opacity", 100).coerceIn(10, 100)
+        val alpha = prefs.getInt("dot_opacity", 100).coerceIn(0, 100)
         val offsetX = prefs.getInt("dot_offset_x", 0).coerceIn(-500, 500)
         val offsetY = prefs.getInt("dot_offset_y", 0).coerceIn(-500, 500)
         val px = (sizeDp * resources.displayMetrics.density).toInt().coerceAtLeast(2)
@@ -437,7 +445,7 @@ class XRecordCaptureService : Service() {
                 }
             }
             if (pointCount > 0) {
-                val prefsColor = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+                val prefsColor = settingsPrefs
                 colorSensorEnabled = prefsColor.getBoolean("color_sensor_enabled", true)
                 colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
                 colorTolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
@@ -498,13 +506,13 @@ class XRecordCaptureService : Service() {
                             abs((a and 255)-(b and 255))
                     }
                     val avg = (diff / (pointCount * 3)).toInt()
-                    val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+                    val prefs = settingsPrefs
                     sensitivity = prefs.getInt("sensitivity", sensitivity).coerceIn(1, 60)
                     if (avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
                         lastDetection=System.currentTimeMillis()
                         count++
                         val latencyMs = (SystemClock.elapsedRealtime() - sampleStarted).toInt()
-                        val prefsNow = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+                        val prefsNow = settingsPrefs
                         val xRatio = prefsNow.getFloat("tap_x_ratio", -1f)
                         val yRatio = prefsNow.getFloat("tap_y_ratio", -1f)
                         tapX = if (xRatio >= 0f) (xRatio.coerceIn(0f, 1f) * (screenW - 1)).roundToInt()
