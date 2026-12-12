@@ -49,7 +49,10 @@ class XRecordCaptureService : Service() {
     private var play: Button? = null
     private var dotView: View? = null
     private var dotEnabled = false
-    private var previous: IntArray? = null
+    private val currentPixels = IntArray(25)
+    private val previousPixels = IntArray(25)
+    private var hasPreviousPixels = false
+    private var previousPixelCount = 0
     private var lastDetection = 0L
     private var screenW = 0
     private var screenH = 0
@@ -67,6 +70,10 @@ class XRecordCaptureService : Service() {
     private var colorPresent = false
     private var colorHitFrames = 0
     private var colorMissFrames = 0
+    private val targetColors = intArrayOf(
+        0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
+        0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
+    )
 
     // RGB Euclidean distance is stricter than independent per-channel checks.
     private fun isPaletteColor(pixel: Int, palette: IntArray, tolerance: Int): Boolean {
@@ -313,10 +320,14 @@ class XRecordCaptureService : Service() {
 
     private fun setPlaying(value: Boolean) {
         playing = value
-        previous = null
+        hasPreviousPixels = false
+        previousPixelCount = 0
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "АКТИВНО" else "ПАУЗА"
         play?.text = if (value) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
+        play?.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (value) 0xFFB94D5B.toInt() else 0xFF238A70.toInt()
+        )
         if (value) {
             colorTriggerCount = 0
             colorPresent = false
@@ -391,7 +402,7 @@ class XRecordCaptureService : Service() {
             val cx = screenW / 2
             val cy = screenH / 2
             val radius = (minOf(screenW, screenH) * 0.06f).toInt().coerceAtLeast(4)
-            val points = ArrayList<Int>(25)
+            var pointCount = 0
             for (gy in -2..2) for (gx in -2..2) {
                 val x = (cx + gx * radius / 2).coerceIn(0, screenW-1)
                 val y = (cy + gy * radius / 2).coerceIn(0, screenH-1)
@@ -400,18 +411,14 @@ class XRecordCaptureService : Service() {
                     val r = buffer.get(index).toInt() and 255
                     val g = buffer.get(index+1).toInt() and 255
                     val b = buffer.get(index+2).toInt() and 255
-                    points.add((r shl 16) or (g shl 8) or b)
+                    if (pointCount < currentPixels.size) currentPixels[pointCount++] = (r shl 16) or (g shl 8) or b
                 }
             }
-            if (points.isNotEmpty()) {
+            if (pointCount > 0) {
                 val prefsColor = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
                 colorSensorEnabled = prefsColor.getBoolean("color_sensor_enabled", true)
                 colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
                 colorTolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
-                val targetColors = intArrayOf(
-                    0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
-                    0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
-                )
                 val rawColorHit = colorSensorEnabled && samplePaletteMatch(
                     buffer, rowStride, pixelStride, cx, cy, targetColors, colorTolerance
                 )
@@ -459,16 +466,16 @@ class XRecordCaptureService : Service() {
                         status?.text = "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
                     }
                 }
-                val old = previous
-                if (old != null && old.size == points.size) {
+                if (hasPreviousPixels && previousPixelCount == pointCount) {
                     var diff = 0L
-                    for (i in points.indices) {
-                        val a=points[i]; val b=old[i]
+                    for (i in 0 until pointCount) {
+                        val a = currentPixels[i]
+                        val b = previousPixels[i]
                         diff += abs(((a shr 16) and 255)-((b shr 16) and 255)) +
                             abs(((a shr 8) and 255)-((b shr 8) and 255)) +
                             abs((a and 255)-(b and 255))
                     }
-                    val avg = (diff / (points.size*3)).toInt()
+                    val avg = (diff / (pointCount * 3)).toInt()
                     val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
                     sensitivity = prefs.getInt("sensitivity", sensitivity).coerceIn(1, 60)
                     if (avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
@@ -503,7 +510,9 @@ class XRecordCaptureService : Service() {
                         }, 700)
                     }
                 }
-                previous = points.toIntArray()
+                System.arraycopy(currentPixels, 0, previousPixels, 0, pointCount)
+                previousPixelCount = pointCount
+                hasPreviousPixels = true
             }
         } catch (_: Exception) {
         } finally { image.close() }
