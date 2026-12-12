@@ -3,6 +3,7 @@ package com.xrecord.capture
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -19,6 +20,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import android.os.SystemClock
 
 class XRecordCaptureService : Service() {
@@ -28,11 +30,13 @@ class XRecordCaptureService : Service() {
         const val ACTION_DETECTED = "com.xrecord.DETECTED"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "resultData"
-        private const val CHANNEL = "xrecord_monitor"
+        private const val CHANNEL = "xrecorder_monitor_v3"
         private const val NOTIFICATION_ID = 7401
         const val ACTION_DOT_START = "com.xrecord.DOT_START"
         const val ACTION_DOT_STOP = "com.xrecord.DOT_STOP"
         const val ACTION_DOT_REFRESH = "com.xrecord.DOT_REFRESH"
+        @Volatile private var runningInstance: XRecordCaptureService? = null
+        fun refreshPanelIfRunning() { runningInstance?.refreshPanel() }
     }
 
     private var projection: MediaProjection? = null
@@ -43,10 +47,8 @@ class XRecordCaptureService : Service() {
     private var panel: LinearLayout? = null
     private var status: TextView? = null
     private var play: Button? = null
-    private var dotButton: Button? = null
     private var dotView: View? = null
     private var dotEnabled = false
-    private var minimized = false
     private var previous: IntArray? = null
     private var lastDetection = 0L
     private var screenW = 0
@@ -54,11 +56,14 @@ class XRecordCaptureService : Service() {
     private var density = 1
     @Volatile private var playing = false
     private var count = 0
-    private var sensitivity = 10
-    private var tapX = 540
-    private var tapY = 1200
+    private var sensitivity = 5
+    private var tapX = 0
+    private var tapY = 0
     private var tapDelayMs = 0
-    @Volatile private var mode = 0 // 0=change, 1=color tap, 2=color hold
+    private var colorSensorEnabled = true
+    private var colorTriggerLimit = 1
+    private var colorTriggerCount = 0
+    private var colorTolerance = 14
     private var colorPresent = false
     private var colorHitFrames = 0
     private var colorMissFrames = 0
@@ -108,8 +113,13 @@ class XRecordCaptureService : Service() {
     private val loop = object : Runnable {
         override fun run() {
             if (playing) sampleFrame()
-            handler?.postDelayed(this, 70)
+            handler?.postDelayed(this, if (playing) 70L else 250L)
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        runningInstance = this
     }
 
     override fun onBind(intent: Intent?) = null
@@ -122,7 +132,12 @@ class XRecordCaptureService : Service() {
             ACTION_DOT_REFRESH -> { refreshCenterDot(); if (projection == null && !dotEnabled) stopSelf(); return START_NOT_STICKY }
             ACTION_START -> {
                 createChannel()
-                startForeground(NOTIFICATION_ID, notification("Захват экрана запущен"))
+                val initialNotification = notification("Захват экрана запущен")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                } else {
+                    startForeground(NOTIFICATION_ID, initialNotification)
+                }
                 val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val data = intent.getParcelableExtra<Intent>(EXTRA_DATA)
                 if (data != null && projection == null) startCapture(code, data)
@@ -132,16 +147,28 @@ class XRecordCaptureService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(NotificationChannel(CHANNEL, "XRecord мониторинг", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL, "XRecorder — мониторинг", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Состояние службы мониторинга XRecorder"
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun notification(message: String): Notification {
-        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        return b.setContentTitle("XRecord").setContentText(message)
-            .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        return builder
+            .setContentTitle("XRecorder")
+            .setContentText(message)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
     }
 
     private fun startCapture(code: Int, data: Intent) {
@@ -151,12 +178,21 @@ class XRecordCaptureService : Service() {
             screenH = m.heightPixels
             density = m.densityDpi
             val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
-            sensitivity = prefs.getInt("sensitivity", 10).coerceIn(1, 60)
-            tapX = prefs.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
-            tapY = prefs.getInt("tap_y", (screenH * 2 / 3)).coerceIn(0, screenH - 1)
+            sensitivity = prefs.getInt("sensitivity", 5).coerceIn(1, 60)
+            val storedXRatio = prefs.getFloat("tap_x_ratio", -1f)
+            val storedYRatio = prefs.getFloat("tap_y_ratio", -1f)
+            tapX = if (storedXRatio >= 0f) (storedXRatio.coerceIn(0f, 1f) * (screenW - 1)).roundToInt()
+                else prefs.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
+            tapY = if (storedYRatio >= 0f) (storedYRatio.coerceIn(0f, 1f) * (screenH - 1)).roundToInt()
+                else prefs.getInt("tap_y", (screenH * 2 / 3)).coerceIn(0, screenH - 1)
             tapDelayMs = prefs.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
-            mode = 0
-            prefs.edit().putInt("mode", 0).apply()
+            colorSensorEnabled = prefs.getBoolean("color_sensor_enabled", true)
+            colorTriggerLimit = prefs.getInt("color_trigger_limit", 1).coerceIn(0, 100)
+            colorTolerance = prefs.getInt("color_tolerance", 14).coerceIn(1, 60)
+            colorTriggerCount = 0
+            colorPresent = false
+            colorHitFrames = 0
+            colorMissFrames = 0
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
             projection = manager.getMediaProjection(code, data)
             projection?.registerCallback(object : MediaProjection.Callback() {
@@ -178,58 +214,81 @@ class XRecordCaptureService : Service() {
     private fun showPanel() {
         if (!Settings.canDrawOverlays(this)) return
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+        val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
+        val opacity = prefs.getInt("panel_opacity", 95).coerceIn(20, 100)
+        val alpha = (opacity * 255 / 100).coerceIn(0, 255)
+        val closeSize = (buttonSize * 0.72f).toInt().coerceAtLeast(36)
+        val mainWidth = (buttonSize * 2.25f).toInt()
+
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(6, 5, 6, 5)
+            setPadding(6, 6, 6, 6)
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF0181F2B.toInt()); cornerRadius = 14f
-                setStroke(1, 0xFF394557.toInt())
+                setColor(android.graphics.Color.argb((alpha * 0.88f).toInt(), 17, 26, 38))
+                cornerRadius = 16f
+                setStroke(1, 0xFF3B4D60.toInt())
             }
             elevation = 12f
         }
-        fun compactButton(label: String): Button = Button(this).apply {
-            text = label; textSize = 14f; minWidth = 38; minimumWidth = 38
-            minHeight = 38; minimumHeight = 38; isAllCaps = false
+
+        val mainButton = Button(this).apply {
+            text = if (playing) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
+            textSize = (buttonSize * 0.22f).coerceIn(11f, 18f)
+            minWidth = mainWidth
+            minimumWidth = mainWidth
+            minHeight = buttonSize
+            minimumHeight = buttonSize
+            isAllCaps = false
+            setPadding(8, 0, 8, 0)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (playing) 0xFFB94D5B.toInt() else 0xFF238A70.toInt()
+            )
+            setTextColor(android.graphics.Color.WHITE)
+            alpha = opacity / 100f
+            contentDescription = "Плей или пауза XRecorder"
+            setOnClickListener { setPlaying(!playing) }
+        }
+
+        val closeButton = Button(this).apply {
+            text = "×"
+            textSize = (buttonSize * 0.42f).coerceIn(20f, 32f)
+            minWidth = closeSize
+            minimumWidth = closeSize
+            minHeight = buttonSize
+            minimumHeight = buttonSize
+            isAllCaps = false
             setPadding(0, 0, 0, 0)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF293648.toInt())
-            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF455366.toInt())
+            setTextColor(android.graphics.Color.WHITE)
+            alpha = opacity / 100f
+            contentDescription = "Закрыть XRecorder"
+            setOnClickListener { stopSelf() }
         }
-        val firstButton = compactButton("▶")
-        firstButton.contentDescription = "Запуск или пауза режима изменения"
-        firstButton.setOnClickListener { setPlaying(!playing) }
-        val secondButton = compactButton("▶")
-        secondButton.contentDescription = "Показать или скрыть центральную точку"
-        secondButton.setOnClickListener { setDotEnabled(!dotEnabled) }
-        val minimizeButton = compactButton("—")
-        val closeButton = compactButton("×")
-        box.addView(firstButton)
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(5, 1) })
-        box.addView(secondButton)
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(5, 1) })
-        box.addView(minimizeButton)
-        box.addView(closeButton)
-        minimizeButton.setOnClickListener {
-            minimized = !minimized
-            firstButton.visibility = if (minimized) View.GONE else View.VISIBLE
-            secondButton.visibility = if (minimized) View.GONE else View.VISIBLE
-            minimizeButton.text = if (minimized) "□" else "—"
-        }
-        closeButton.setOnClickListener { stopSelf() }
+
+        box.addView(mainButton, LinearLayout.LayoutParams(mainWidth, buttonSize))
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(6, 1) })
+        box.addView(closeButton, LinearLayout.LayoutParams(closeSize, buttonSize))
+
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 170 }
+
         box.setOnTouchListener(object : View.OnTouchListener {
-            var rawX = 0f; var rawY = 0f; var oldX = 0; var oldY = 0
+            var rawX = 0f
+            var rawY = 0f
+            var oldX = 0
+            var oldY = 0
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { rawX=e.rawX; rawY=e.rawY; oldX=params.x; oldY=params.y; return true }
+                    MotionEvent.ACTION_DOWN -> { rawX = e.rawX; rawY = e.rawY; oldX = params.x; oldY = params.y; return false }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = oldX + (rawX-e.rawX).toInt()
-                        params.y = oldY + (e.rawY-rawY).toInt()
+                        params.x = oldX + (rawX - e.rawX).toInt()
+                        params.y = oldY + (e.rawY - rawY).toInt()
                         try { wm?.updateViewLayout(box, params) } catch (_: Exception) {}
                         return true
                     }
@@ -237,23 +296,19 @@ class XRecordCaptureService : Service() {
                 return false
             }
         })
+
         try {
             wm?.addView(box, params)
             panel = box
-            play = firstButton
-            dotButton = secondButton
+            play = mainButton
         } catch (_: Exception) {}
     }
 
-    private fun setMode(value: Int) {
-        mode = 0
-        getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("mode", mode).apply()
-        previous = null
-        colorPresent = false
-        colorHitFrames = 0
-        colorMissFrames = 0
-        XRecordAccessibilityService.releaseHold()
-        status?.text = "С ИЗМЕНЕНИЕМ"
+    private fun refreshPanel() {
+        try { panel?.let { wm?.removeView(it) } } catch (_: Exception) {}
+        panel = null
+        play = null
+        showPanel()
     }
 
     private fun setPlaying(value: Boolean) {
@@ -261,8 +316,13 @@ class XRecordCaptureService : Service() {
         previous = null
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "АКТИВНО" else "ПАУЗА"
-        play?.text = if (value) "Ⅱ" else "▶"
-        if (!value) {
+        play?.text = if (value) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
+        if (value) {
+            colorTriggerCount = 0
+            colorPresent = false
+            colorHitFrames = 0
+            colorMissFrames = 0
+        } else {
             XRecordAccessibilityService.releaseHold()
             colorPresent = false
             colorHitFrames = 0
@@ -275,7 +335,6 @@ class XRecordCaptureService : Service() {
 
     private fun setDotEnabled(enabled: Boolean) {
         dotEnabled = enabled
-        dotButton?.text = if (enabled) "Ⅱ" else "▶"
         if (enabled) showCenterDot() else removeCenterDot()
         getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putBoolean("dot_enabled", enabled).apply()
     }
@@ -283,7 +342,7 @@ class XRecordCaptureService : Service() {
     private fun showCenterDot() {
         if (dotView != null || !Settings.canDrawOverlays(this)) return
         val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
-        val sizeDp = prefs.getInt("dot_size", 5).coerceIn(2, 20)
+        val sizeDp = prefs.getInt("dot_size", 4).coerceIn(2, 20)
         val alpha = prefs.getInt("dot_opacity", 100).coerceIn(10, 100)
         val offsetX = prefs.getInt("dot_offset_x", 0).coerceIn(-500, 500)
         val offsetY = prefs.getInt("dot_offset_y", 0).coerceIn(-500, 500)
@@ -346,46 +405,54 @@ class XRecordCaptureService : Service() {
             }
             if (points.isNotEmpty()) {
                 val prefsColor = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
-                mode = 0
+                colorSensorEnabled = prefsColor.getBoolean("color_sensor_enabled", true)
+                colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
+                colorTolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
                 val targetColors = intArrayOf(
                     0x5C5E5A, 0x2A2A29, 0x97978E, 0x444642, 0x383936,
                     0x56514A, 0xC5BCAC, 0xDFD7CD, 0xAFA293, 0x4E4D48
                 )
-                // Default tolerance 14 (instead of the former loose 24-per-channel cube).
-                // Require 6 of 9 neighboring pixels and 3 consecutive matching frames.
-                val tolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
-                val rawColorHit = samplePaletteMatch(
-                    buffer, rowStride, pixelStride, cx, cy, targetColors, tolerance
+                val rawColorHit = colorSensorEnabled && samplePaletteMatch(
+                    buffer, rowStride, pixelStride, cx, cy, targetColors, colorTolerance
                 )
                 if (rawColorHit) {
-                    colorHitFrames++
+                    colorHitFrames = (colorHitFrames + 1).coerceAtMost(3)
                     colorMissFrames = 0
                 } else {
-                    colorMissFrames++
+                    colorMissFrames = (colorMissFrames + 1).coerceAtMost(3)
                     colorHitFrames = 0
                 }
-                val colorHit = if (colorPresent) colorMissFrames < 3 else colorHitFrames >= 3
-                if (mode == 1 && colorHit && !colorPresent) {
-                    lastDetection = System.currentTimeMillis()
-                    count++
-                    tapX = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW-1)
-                    tapY = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH-1)
-                    XRecordAccessibilityService.tap(tapX, tapY)
-                    colorPresent = true
-                    status?.text = "XRECORD • ЦВЕТ #$count"
-                } else if (mode == 1 && !colorHit && colorPresent) {
+                if (!colorSensorEnabled) {
                     colorPresent = false
-                } else if (mode == 2) {
-                    if (colorHit && !colorPresent) {
-                        tapX = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW-1)
-                        tapY = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH-1)
-                        XRecordAccessibilityService.startHold(tapX, tapY)
+                    colorHitFrames = 0
+                    colorMissFrames = 0
+                } else {
+                    if (colorPresent && colorMissFrames >= 3) colorPresent = false
+                    val limitAvailable = colorTriggerLimit == 0 || colorTriggerCount < colorTriggerLimit
+                    if (!colorPresent && colorHitFrames >= 3 && limitAvailable) {
                         colorPresent = true
-                        status?.text = "XRECORD • УДЕРЖАНИЕ"
-                    } else if (!colorHit && colorPresent) {
-                        XRecordAccessibilityService.releaseHold()
-                        colorPresent = false
-                        status?.text = "XRECORD • ЦВЕТ НЕ НАЙДЕН"
+                        colorTriggerCount++
+                        lastDetection = System.currentTimeMillis()
+                        count++
+                        val px = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
+                        val py = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
+                        val delay = prefsColor.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
+                        val eventCount = count
+                        val startedAt = SystemClock.elapsedRealtime()
+                        val sendColorTap = Runnable {
+                            val sent = XRecordAccessibilityService.tap(px, py)
+                            val elapsed = (SystemClock.elapsedRealtime() - startedAt).toInt()
+                            sendBroadcast(Intent(ACTION_DETECTED).setPackage(packageName)
+                                .putExtra("timestamp", System.currentTimeMillis())
+                                .putExtra("difference", 0)
+                                .putExtra("count", eventCount)
+                                .putExtra("tapSent", sent)
+                                .putExtra("latencyMs", elapsed))
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification("Датчик цвета • срабатывание " + colorTriggerCount))
+                        }
+                        if (delay > 0) handler?.postDelayed(sendColorTap, delay.toLong()) else sendColorTap.run()
+                        status?.text = "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
                     }
                 }
                 val old = previous
@@ -400,7 +467,7 @@ class XRecordCaptureService : Service() {
                     val avg = (diff / (points.size*3)).toInt()
                     val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
                     sensitivity = prefs.getInt("sensitivity", sensitivity).coerceIn(1, 60)
-                    if (mode == 0 && avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
+                    if (avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
                         lastDetection=System.currentTimeMillis()
                         count++
                         val latencyMs = (SystemClock.elapsedRealtime() - sampleStarted).toInt()
@@ -436,6 +503,7 @@ class XRecordCaptureService : Service() {
 
     override fun onDestroy() {
         playing=false
+        if (runningInstance === this) runningInstance = null
         XRecordAccessibilityService.releaseHold()
         XRecordAccessibilityService.disarm()
         handler?.removeCallbacksAndMessages(null)
