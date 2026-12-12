@@ -311,7 +311,7 @@ export default function App() {
           </View>
           <Text style={styles.heroTitle}>Контроль изменений экрана</Text>
           <Text style={styles.heroDescription}>
-            Один режим мониторинга, отдельная центральная точка и компактная плавающая панель управления.
+            Мониторинг и центральная точка управляются независимо друг от друга.
           </Text>
           <TouchableOpacity style={[styles.primaryButton, started && styles.pauseButton]} onPress={started ? stop : start} activeOpacity={0.86}>
             <Text style={styles.primaryIcon}>{started ? "Ⅱ" : "▶"}</Text>
@@ -319,7 +319,7 @@ export default function App() {
           </TouchableOpacity>
           <TouchableOpacity style={styles.dotToggle} onPress={toggleDot} activeOpacity={0.85}>
             <View style={[styles.toggleIndicator, dotEnabled && styles.toggleIndicatorOn]} />
-            <Text style={styles.dotToggleText}>{dotEnabled ? "Центральная точка включена" : "Включить центральную точку"}</Text>
+            <Text style={styles.dotToggleText}>{dotEnabled ? "Точка включена отдельно" : "Включить точку отдельно"}</Text>
             <Text style={styles.chevron}>›</Text>
           </TouchableOpacity>
         </View>
@@ -370,8 +370,7 @@ export default function App() {
             <Switch value={colorSensorEnabled} onValueChange={setColorSensorEnabled} trackColor={{ false: "#364253", true: "#2F9B7C" }} thumbColor={colorSensorEnabled ? "#D5FFF1" : "#AAB4C2"} />
           </View>
           <View style={styles.fieldRow}>
-            {field("Срабатываний за один запуск", colorTriggerLimit, setColorTriggerLimit, 3, "1 — один раз; 0 — без ограничения")}
-            {field("Допуск цвета (1–60)", colorTolerance, setColorTolerance, 2, "Меньше — точнее")}
+            {field("Срабатываний за запуск", colorTriggerLimit, setColorTriggerLimit, 3, "1 — один раз; 0 — без ограничения")}
           </View>
           {saveButton("СОХРАНИТЬ НАСТРОЙКИ ОБНАРУЖЕНИЯ", saveMonitorSettings)}
         </View>
@@ -407,10 +406,7 @@ export default function App() {
             {field("Размер (2–20 dp)", dotSize, setDotSize, 2, "По умолчанию: 4")}
             {field("Прозрачность (10–100%)", dotOpacity, setDotOpacity, 3)}
           </View>
-          <View style={styles.fieldRow}>
-            {field("Смещение X (−500…500)", dotOffsetX, setDotOffsetX, 4)}
-            {field("Смещение Y (−500…500)", dotOffsetY, setDotOffsetY, 4)}
-          </View>
+          <Text style={styles.helperBlock}>Точка всегда находится по центру экрана.</Text>
           {saveButton("СОХРАНИТЬ НАСТРОЙКИ ТОЧКИ", saveDotSettings)}
         </View>
 
@@ -418,13 +414,14 @@ export default function App() {
         <View style={styles.card}>
           <Text style={styles.cardLead}>В окне будет одна большая кнопка Плей/Пауза и отдельный крестик закрытия.</Text>
           <View style={styles.panelPreview}>
-            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56) * 0.68, opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
+            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
               <Text style={styles.previewPlayText}>▶  ПЛЕЙ</Text>
             </View>
-            <View style={[styles.previewClose, { height: numberValue(panelButtonSize, 44, 84, 56) * 0.68, opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
+            <View style={[styles.previewClose, { width: numberValue(panelButtonSize, 44, 84, 56) * 0.72, height: numberValue(panelButtonSize, 44, 84, 56) * 0.72, opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
               <Text style={styles.previewCloseText}>×</Text>
             </View>
           </View>
+          <Text style={styles.helperBlock}>Перетащи плавающую панель в нужное место — позиция сохранится автоматически.</Text>
           <View style={styles.fieldRow}>
             {field("Размер кнопок (44–84 dp)", panelButtonSize, setPanelButtonSize, 2)}
             {field("Прозрачность (20–100%)", panelOpacity, setPanelOpacity, 3)}
@@ -516,9 +513,9 @@ const styles = StyleSheet.create({
   resolutionText: { color: "#8FD8BF", fontSize: 8, fontWeight: "900", letterSpacing: 0.4 },
   buttonPair: { flexDirection: "row", gap: 9, marginTop: 2 },
   panelPreview: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, padding: 15, backgroundColor: "#202C39", borderRadius: 13, marginTop: 10 },
-  previewPlay: { width: 150, borderRadius: 9, backgroundColor: "#2B9B7C", alignItems: "center", justifyContent: "center" },
+  previewPlay: { width: 150, borderRadius: 16, backgroundColor: "#18A879", alignItems: "center", justifyContent: "center" },
   previewPlayText: { color: "#FFFFFF", fontSize: 10, fontWeight: "900", letterSpacing: 0.7 },
-  previewClose: { width: 46, borderRadius: 9, backgroundColor: "#9E4A55", alignItems: "center", justifyContent: "center" },
+  previewClose: { borderRadius: 50, backgroundColor: "#273444", alignItems: "center", justifyContent: "center" },
   previewCloseText: { color: "#FFFFFF", fontSize: 21, fontWeight: "500" },
   statsRow: { flexDirection: "row", gap: 10 },
   statCard: { flex: 1, borderRadius: 15, backgroundColor: "#121D29", borderWidth: 1, borderColor: "#263545", padding: 15 },
