@@ -218,7 +218,7 @@ class XRecordCaptureService : Service() {
             handler = Handler(Looper.getMainLooper())
             showPanel()
             setPlaying(false)
-            if (getSharedPreferences("xrecord", Context.MODE_PRIVATE).getBoolean("dot_enabled", false)) setDotEnabled(true)
+            // The center marker is an independent overlay, never enabled by PLAY.
             handler?.post(loop)
         } catch (_: Exception) { stopSelf() }
     }
@@ -229,66 +229,60 @@ class XRecordCaptureService : Service() {
         val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
         val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
         val opacity = prefs.getInt("panel_opacity", 95).coerceIn(20, 100)
-        val alpha = (opacity * 255 / 100).coerceIn(0, 255)
         val closeSize = (buttonSize * 0.72f).toInt().coerceAtLeast(36)
-        val mainWidth = (buttonSize * 2.25f).toInt()
+        val mainWidth = (buttonSize * 2.15f).toInt()
+        val savedX = prefs.getInt("panel_x", 18).coerceAtLeast(0)
+        val savedY = prefs.getInt("panel_y", 170).coerceAtLeast(0)
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(6, 6, 6, 6)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.argb((alpha * 0.88f).toInt(), 17, 26, 38))
-                cornerRadius = 16f
-                setStroke(1, 0xFF3B4D60.toInt())
-            }
-            elevation = 12f
+            setPadding(0, 0, 0, 0)
         }
 
-        val mainButton = Button(this).apply {
+        val mainButton = TextView(this).apply {
             text = if (playing) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
             textSize = (buttonSize * 0.22f).coerceIn(11f, 18f)
-            minWidth = mainWidth
-            minimumWidth = mainWidth
-            minHeight = buttonSize
-            minimumHeight = buttonSize
-            isAllCaps = false
-            setPadding(8, 0, 8, 0)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(
-                if (playing) 0xFFB94D5B.toInt() else 0xFF238A70.toInt()
-            )
+            gravity = Gravity.CENTER
             setTextColor(android.graphics.Color.WHITE)
-            this.alpha = opacity / 100f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (playing) 0xFFE05B67.toInt() else 0xFF18A879.toInt())
+                cornerRadius = buttonSize * 0.28f
+                setStroke(1, 0x55FFFFFF)
+            }
+            alpha = opacity / 100f
+            isClickable = true
             contentDescription = "Плей или пауза XRecorder"
             setOnClickListener { setPlaying(!playing) }
         }
 
-        val closeButton = Button(this).apply {
+        val closeButton = TextView(this).apply {
             text = "×"
-            textSize = (buttonSize * 0.42f).coerceIn(20f, 32f)
-            minWidth = closeSize
-            minimumWidth = closeSize
-            minHeight = buttonSize
-            minimumHeight = buttonSize
-            isAllCaps = false
-            setPadding(0, 0, 0, 0)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF455366.toInt())
+            textSize = (buttonSize * 0.43f).coerceIn(22f, 34f)
+            gravity = Gravity.CENTER
             setTextColor(android.graphics.Color.WHITE)
-            this.alpha = opacity / 100f
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF273444.toInt())
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setStroke(1, 0x66FFFFFF)
+            }
+            alpha = opacity / 100f
+            isClickable = true
             contentDescription = "Закрыть XRecorder"
             setOnClickListener { stopSelf() }
         }
 
         box.addView(mainButton, LinearLayout.LayoutParams(mainWidth, buttonSize))
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(6, 1) })
-        box.addView(closeButton, LinearLayout.LayoutParams(closeSize, buttonSize))
+        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(8, 1) })
+        box.addView(closeButton, LinearLayout.LayoutParams(closeSize, closeSize))
 
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 170 }
+        ).apply { gravity = Gravity.TOP or Gravity.END; x = savedX; y = savedY }
 
         fun attachDragTouch(view: View) {
             view.setOnTouchListener(object : View.OnTouchListener {
@@ -301,10 +295,8 @@ class XRecordCaptureService : Service() {
                 override fun onTouch(v: View, e: MotionEvent): Boolean {
                     when (e.action) {
                         MotionEvent.ACTION_DOWN -> {
-                            downX = e.rawX
-                            downY = e.rawY
-                            startX = params.x
-                            startY = params.y
+                            downX = e.rawX; downY = e.rawY
+                            startX = params.x; startY = params.y
                             dragged = false
                             return true
                         }
@@ -313,14 +305,16 @@ class XRecordCaptureService : Service() {
                             val dy = e.rawY - downY
                             if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
                             if (dragged) {
-                                params.x = startX - dx.toInt()
-                                params.y = startY + dy.toInt()
+                                params.x = (startX - dx.toInt()).coerceAtLeast(0)
+                                params.y = (startY + dy.toInt()).coerceAtLeast(0)
                                 try { wm?.updateViewLayout(box, params) } catch (_: Exception) {}
                             }
                             return true
                         }
                         MotionEvent.ACTION_UP -> {
-                            if (!dragged) v.performClick()
+                            if (dragged) {
+                                prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
+                            } else v.performClick()
                             return true
                         }
                         MotionEvent.ACTION_CANCEL -> return true
@@ -353,8 +347,8 @@ class XRecordCaptureService : Service() {
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "АКТИВНО" else "ПАУЗА"
         play?.text = if (value) "Ⅱ  ПАУЗА" else "▶  ПЛЕЙ"
-        play?.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            if (value) 0xFFB94D5B.toInt() else 0xFF238A70.toInt()
+        (play?.background as? android.graphics.drawable.GradientDrawable)?.setColor(
+            if (value) 0xFFE05B67.toInt() else 0xFF18A879.toInt()
         )
         if (value) {
             colorTriggerCount = 0
