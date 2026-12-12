@@ -1,3 +1,22 @@
+export type XRecordSettings = {
+  sensitivity: number;
+  tapX: number;
+  tapY: number;
+  tapDelayMs: number;
+  screenWidth: number;
+  screenHeight: number;
+  densityDpi: number;
+  dotSize: number;
+  dotOpacity: number;
+  dotOffsetX: number;
+  dotOffsetY: number;
+  dotEnabled: boolean;
+  colorSensorEnabled: boolean;
+  colorTriggerLimit: number;
+  colorTolerance: number;
+  panelButtonSize: number;
+  panelOpacity: number;
+};
 export type DetectionEvent = { timestamp: number; difference: number; count: number; tapSent: boolean; latencyMs: number };
 export type PointSelectedEvent = { x: number; y: number };
 declare const XRecordNative: {
@@ -7,6 +26,9 @@ declare const XRecordNative: {
   stopMonitoring(): Promise<boolean>;
   setTapPoint(x: number, y: number): Promise<boolean>;
   setSensitivity(value: number): Promise<number>;
+  setColorSensorSettings(enabled: boolean, triggerLimit: number, tolerance: number): Promise<boolean>;
+  setPanelSettings(size: number, opacity: number): Promise<boolean>;
+  getSettings(): Promise<XRecordSettings>;
   setDotSettings(size: number, opacity: number, offsetX: number, offsetY: number): Promise<boolean>;
   setDotMode(enabled: boolean): Promise<boolean>;
   setTapDelay(value: number): Promise<number>;
