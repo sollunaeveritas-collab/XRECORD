@@ -242,7 +242,7 @@ class XRecordCaptureService : Service() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(0xE6192532.toInt())
                 cornerRadius = buttonSize * 0.30f
-                setStroke(1, 0x553FFFFFF)
+                setStroke(1, 0x55FFFFFF.toInt())
             }
             elevation = 8f
         }
@@ -275,7 +275,6 @@ class XRecordCaptureService : Service() {
             setOnClickListener { stopSelf() }
         }
 
-        val buttonParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
         row.addView(aimButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
         row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
         row.addView(modeButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
