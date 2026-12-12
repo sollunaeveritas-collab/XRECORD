@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  AppStateStatus,
   PermissionsAndroid,
   Platform,
   SafeAreaView,
@@ -16,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import XRecordNative, { XRecordSettings } from "xrecord-native";
+import XRecordNative, { type XRecordSettings } from "xrecord-native";
 
 const DEFAULTS = {
   sensitivity: 5,
@@ -123,7 +122,7 @@ export default function App() {
       setCoordY(String(point.y));
       setLast("Точка касания выбрана: X " + point.x + ", Y " + point.y);
     });
-    const appStateSub = AppState.addEventListener("change", (state: AppStateStatus) => {
+    const appStateSub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         refreshPermissions();
         loadSettings();
