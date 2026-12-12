@@ -506,9 +506,9 @@ class XRecordCaptureService : Service() {
                         status?.text = if (reachedColorLimit) "ДАТЧИК ЦВЕТА ВЫКЛЮЧЕН" else "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
                     }
                 }
-                // In color-sensor mode, do not fall through to the generic change detector.
-                // Otherwise it keeps producing taps after the one-shot color trigger is exhausted.
-                if (!colorModeForThisPlay && hasPreviousPixels && previousPixelCount == pointCount) {
+                // Both detectors remain active. They share one per-PLAY trigger budget:
+                // a color match or a visual change consumes the same allowance.
+                if (!colorTriggerExhausted && hasPreviousPixels && previousPixelCount == pointCount) {
                     var diff = 0L
                     for (i in 0 until pointCount) {
                         val a = currentPixels[i]
@@ -520,7 +520,13 @@ class XRecordCaptureService : Service() {
                     val avg = (diff / (pointCount * 3)).toInt()
                     val prefs = settingsPrefs
                     sensitivity = prefs.getInt("sensitivity", sensitivity).coerceIn(1, 60)
-                    if (avg >= sensitivity && System.currentTimeMillis()-lastDetection > 250) {
+                    val changeLimitAvailable = colorTriggerLimit == 0 || colorTriggerCount < colorTriggerLimit
+                    if (avg >= sensitivity && changeLimitAvailable && !colorTriggerExhausted && System.currentTimeMillis()-lastDetection > 250) {
+                        colorTriggerCount++
+                        if (colorTriggerLimit > 0 && colorTriggerCount >= colorTriggerLimit) {
+                            colorTriggerExhausted = true
+                            colorPresent = false
+                        }
                         lastDetection=System.currentTimeMillis()
                         count++
                         val latencyMs = (SystemClock.elapsedRealtime() - sampleStarted).toInt()
