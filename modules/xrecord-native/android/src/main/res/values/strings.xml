@@ -1,3 +1,4 @@
 <resources>
-    <string name="xrecord_accessibility_description">Разрешение для выполнения тестового нажатия в выбранном приложении при обнаружении изменения изображения.</string>
+    <string name="app_name">XRecorder</string>
+    <string name="xrecord_accessibility_description">Служба специальных возможностей XRecorder для выполнения выбранного пользователем касания при обнаружении изменений экрана.</string>
 </resources>
