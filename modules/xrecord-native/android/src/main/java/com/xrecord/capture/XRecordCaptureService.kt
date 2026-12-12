@@ -214,7 +214,7 @@ class XRecordCaptureService : Service() {
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopSelf() }
             }, Handler(Looper.getMainLooper()))
-            reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 3)
+            reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2)
             display = projection?.createVirtualDisplay(
                 "XRecordCapture", screenW, screenH, density,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null
