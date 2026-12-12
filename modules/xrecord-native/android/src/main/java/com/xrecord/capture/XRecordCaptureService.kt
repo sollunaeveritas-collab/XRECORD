@@ -306,7 +306,7 @@ class XRecordCaptureService : Service() {
                             downX = e.rawX; downY = e.rawY
                             startX = params.x; startY = params.y
                             dragged = false
-                            return false
+                            return true
                         }
                         MotionEvent.ACTION_MOVE -> {
                             val dx = e.rawX - downX
@@ -318,18 +318,19 @@ class XRecordCaptureService : Service() {
                                 try { wm?.updateViewLayout(row, params) } catch (_: Exception) {}
                                 return true
                             }
-                            return false
+                            return true
                         }
                         MotionEvent.ACTION_UP -> {
                             if (dragged) {
                                 prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
-                                return true
+                            } else {
+                                v.performClick()
                             }
-                            return false
+                            return true
                         }
-                        MotionEvent.ACTION_CANCEL -> return dragged
+                        MotionEvent.ACTION_CANCEL -> return true
                     }
-                    return dragged
+                    return true
                 }
             })
         }
