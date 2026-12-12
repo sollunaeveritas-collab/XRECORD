@@ -51,7 +51,7 @@ class XRecordCaptureService : Service() {
     private var wm: WindowManager? = null
     private var panel: LinearLayout? = null
     private var status: TextView? = null
-    private var play: Button? = null
+    private var play: TextView? = null
     private var dotView: View? = null
     private var dotEnabled = false
     private val currentPixels = IntArray(25)
