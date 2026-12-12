@@ -159,6 +159,22 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
     fun getSettings(p: Promise) {
         try {
             val prefs = ctx.getSharedPreferences("xrecord", Context.MODE_PRIVATE)
+            // One-time migration: the previous app wrote its old defaults (10 sensitivity / 5 dp marker)
+            // into preferences on first use. Move those old defaults to the requested 3.0 defaults.
+            if (prefs.getInt("settings_schema_version", 0) < 3) {
+                val migration = prefs.edit()
+                if (!prefs.contains("sensitivity") || prefs.getInt("sensitivity", 10) == 10) {
+                    migration.putInt("sensitivity", 5)
+                }
+                if (!prefs.contains("dot_size") || prefs.getInt("dot_size", 5) == 5) {
+                    migration.putInt("dot_size", 4)
+                }
+                if (!prefs.contains("color_sensor_enabled")) migration.putBoolean("color_sensor_enabled", true)
+                if (!prefs.contains("color_trigger_limit")) migration.putInt("color_trigger_limit", 1)
+                if (!prefs.contains("panel_button_size")) migration.putInt("panel_button_size", 56)
+                if (!prefs.contains("panel_opacity")) migration.putInt("panel_opacity", 95)
+                migration.putInt("settings_schema_version", 3).apply()
+            }
             val metrics = ctx.resources.displayMetrics
             val width = metrics.widthPixels.coerceAtLeast(1)
             val height = metrics.heightPixels.coerceAtLeast(1)
