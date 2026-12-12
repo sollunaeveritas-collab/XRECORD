@@ -285,7 +285,7 @@ class XRecordCaptureService : Service() {
             var oldY = 0
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { rawX = e.rawX; rawY = e.rawY; oldX = params.x; oldY = params.y; return false }
+                    MotionEvent.ACTION_DOWN -> { rawX = e.rawX; rawY = e.rawY; oldX = params.x; oldY = params.y; return true }
                     MotionEvent.ACTION_MOVE -> {
                         params.x = oldX + (rawX - e.rawX).toInt()
                         params.y = oldY + (e.rawY - rawY).toInt()
@@ -434,8 +434,12 @@ class XRecordCaptureService : Service() {
                         colorTriggerCount++
                         lastDetection = System.currentTimeMillis()
                         count++
-                        val px = prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
-                        val py = prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
+                        val xRatio = prefsColor.getFloat("tap_x_ratio", -1f)
+                        val yRatio = prefsColor.getFloat("tap_y_ratio", -1f)
+                        val px = if (xRatio >= 0f) (xRatio.coerceIn(0f, 1f) * (screenW - 1)).roundToInt()
+                            else prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
+                        val py = if (yRatio >= 0f) (yRatio.coerceIn(0f, 1f) * (screenH - 1)).roundToInt()
+                            else prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
                         val delay = prefsColor.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
                         val eventCount = count
                         val startedAt = SystemClock.elapsedRealtime()
@@ -472,8 +476,12 @@ class XRecordCaptureService : Service() {
                         count++
                         val latencyMs = (SystemClock.elapsedRealtime() - sampleStarted).toInt()
                         val prefsNow = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
-                        tapX = prefsNow.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
-                        tapY = prefsNow.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
+                        val xRatio = prefsNow.getFloat("tap_x_ratio", -1f)
+                        val yRatio = prefsNow.getFloat("tap_y_ratio", -1f)
+                        tapX = if (xRatio >= 0f) (xRatio.coerceIn(0f, 1f) * (screenW - 1)).roundToInt()
+                            else prefsNow.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
+                        tapY = if (yRatio >= 0f) (yRatio.coerceIn(0f, 1f) * (screenH - 1)).roundToInt()
+                            else prefsNow.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
                         tapDelayMs = prefsNow.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
                         val detectedAt = SystemClock.elapsedRealtime()
                         val performTap = Runnable {
