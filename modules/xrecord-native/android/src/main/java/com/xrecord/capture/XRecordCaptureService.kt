@@ -352,6 +352,10 @@ class XRecordCaptureService : Service() {
             if (value) 0xFFE05B67.toInt() else 0xFF18A879.toInt()
         )
         if (value) {
+            // Each fresh PLAY session gets its own trigger allowance.
+            colorTriggerCount = 0
+            colorTriggerExhausted = false
+            colorSensorEnabled = settingsPrefs.getBoolean("color_sensor_enabled", true)
             colorPresent = false
             colorHitFrames = 0
             colorMissFrames = 0
@@ -468,8 +472,6 @@ class XRecordCaptureService : Service() {
                         val reachedColorLimit = colorTriggerLimit > 0 && colorTriggerCount >= colorTriggerLimit
                         if (reachedColorLimit) {
                             colorTriggerExhausted = true
-                            colorSensorEnabled = false
-                            prefsColor.edit().putBoolean("color_sensor_enabled", false).apply()
                             colorPresent = false
                             colorHitFrames = 0
                             colorMissFrames = 0
