@@ -141,6 +141,7 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
             .putInt("color_trigger_limit", triggerLimit.coerceIn(0, 100))
             .putInt("color_tolerance", tolerance.coerceIn(1, 60))
             .apply()
+        XRecordCaptureService.refreshColorSensorSettings(enabled)
         p.resolve(true)
     }
 
