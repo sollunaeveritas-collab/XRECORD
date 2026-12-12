@@ -1,12 +1,13 @@
 {
   "expo": {
-    "name": "XRecord",
-    "slug": "xrecord",
-    "version": "2.2.0",
+    "name": "XRecorder",
+    "slug": "xrecorder",
+    "version": "3.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.xrecord.app",
+      "versionCode": 3,
       "permissions": [
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MEDIA_PROJECTION",
