@@ -258,7 +258,7 @@ class XRecordCaptureService : Service() {
                 if (playing) 0xFFB94D5B.toInt() else 0xFF238A70.toInt()
             )
             setTextColor(android.graphics.Color.WHITE)
-            alpha = opacity / 100f
+            this.alpha = opacity / 100f
             contentDescription = "Плей или пауза XRecorder"
             setOnClickListener { setPlaying(!playing) }
         }
@@ -274,7 +274,7 @@ class XRecordCaptureService : Service() {
             setPadding(0, 0, 0, 0)
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF455366.toInt())
             setTextColor(android.graphics.Color.WHITE)
-            alpha = opacity / 100f
+            this.alpha = opacity / 100f
             contentDescription = "Закрыть XRecorder"
             setOnClickListener { stopSelf() }
         }
