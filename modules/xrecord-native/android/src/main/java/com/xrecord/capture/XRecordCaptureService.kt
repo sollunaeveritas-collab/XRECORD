@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -289,24 +290,47 @@ class XRecordCaptureService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 170 }
 
-        box.setOnTouchListener(object : View.OnTouchListener {
-            var rawX = 0f
-            var rawY = 0f
-            var oldX = 0
-            var oldY = 0
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { rawX = e.rawX; rawY = e.rawY; oldX = params.x; oldY = params.y; return true }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = oldX + (rawX - e.rawX).toInt()
-                        params.y = oldY + (e.rawY - rawY).toInt()
-                        try { wm?.updateViewLayout(box, params) } catch (_: Exception) {}
-                        return true
+        fun attachDragTouch(view: View) {
+            view.setOnTouchListener(object : View.OnTouchListener {
+                var downX = 0f
+                var downY = 0f
+                var startX = 0
+                var startY = 0
+                var dragged = false
+                val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
+                override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = e.rawX
+                            downY = e.rawY
+                            startX = params.x
+                            startY = params.y
+                            dragged = false
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = e.rawX - downX
+                            val dy = e.rawY - downY
+                            if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
+                            if (dragged) {
+                                params.x = startX - dx.toInt()
+                                params.y = startY + dy.toInt()
+                                try { wm?.updateViewLayout(box, params) } catch (_: Exception) {}
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (!dragged) v.performClick()
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> return true
                     }
+                    return true
                 }
-                return false
-            }
-        })
+            })
+        }
+        attachDragTouch(mainButton)
+        attachDragTouch(closeButton)
 
         try {
             wm?.addView(box, params)
