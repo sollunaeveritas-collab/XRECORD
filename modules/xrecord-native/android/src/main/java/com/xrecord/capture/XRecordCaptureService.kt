@@ -49,7 +49,7 @@ class XRecordCaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var handler: Handler? = null
     private var wm: WindowManager? = null
-    private var panel: LinearLayout? = null
+    private val floatingControls = mutableListOf<View>()
     private var status: TextView? = null
     private var play: TextView? = null
     private var dotControl: TextView? = null
@@ -233,15 +233,7 @@ class XRecordCaptureService : Service() {
         val prefs = settingsPrefs
         val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
         val opacity = prefs.getInt("panel_opacity", 95).coerceIn(0, 100)
-        val savedX = prefs.getInt("panel_x", 18).coerceAtLeast(0)
-        val savedY = prefs.getInt("panel_y", 170).coerceAtLeast(0)
-        val gap = (buttonSize * 0.12f).toInt().coerceAtLeast(5)
 
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 0)
-        }
         fun makeControl(label: String, color: Int, description: String, textScale: Float = 0.24f): TextView =
             TextView(this).apply {
                 text = label
@@ -270,20 +262,17 @@ class XRecordCaptureService : Service() {
             setOnClickListener { stopSelf() }
         }
 
-        box.addView(aimButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
-        box.addView(modeButton, LinearLayout.LayoutParams((buttonSize * 1.65f).toInt(), buttonSize))
-        box.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
-        box.addView(stopButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
-
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = savedX; y = savedY }
-
-        fun attachDragTouch(view: View) {
+        fun addFloatingControl(view: View, key: String, defaultY: Int, width: Int = buttonSize, height: Int = buttonSize) {
+            val params = WindowManager.LayoutParams(
+                width, height, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = prefs.getInt("${key}_x", 18).coerceAtLeast(0)
+                y = prefs.getInt("${key}_y", defaultY).coerceAtLeast(0)
+            }
             view.setOnTouchListener(object : View.OnTouchListener {
                 var downX = 0f
                 var downY = 0f
@@ -306,12 +295,12 @@ class XRecordCaptureService : Service() {
                             if (dragged) {
                                 params.x = (startX - dx.toInt()).coerceAtLeast(0)
                                 params.y = (startY + dy.toInt()).coerceAtLeast(0)
-                                try { wm?.updateViewLayout(box, params) } catch (_: Exception) {}
+                                try { wm?.updateViewLayout(view, params) } catch (_: Exception) {}
                             }
                             return true
                         }
                         MotionEvent.ACTION_UP -> {
-                            if (dragged) prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
+                            if (dragged) prefs.edit().putInt("${key}_x", params.x).putInt("${key}_y", params.y).apply()
                             else v.performClick()
                             return true
                         }
@@ -320,24 +309,26 @@ class XRecordCaptureService : Service() {
                     return true
                 }
             })
+            try {
+                wm?.addView(view, params)
+                floatingControls.add(view)
+            } catch (_: Exception) {}
         }
-        attachDragTouch(aimButton)
-        attachDragTouch(modeButton)
-        attachDragTouch(stopButton)
-        try {
-            wm?.addView(box, params)
-            panel = box
-            dotControl = aimButton
-            play = modeButton
-            stopControl = stopButton
-        } catch (_: Exception) {}
+
+        addFloatingControl(aimButton, "aim_button", 150)
+        addFloatingControl(modeButton, "mode_button", 225, (buttonSize * 1.65f).toInt(), buttonSize)
+        addFloatingControl(stopButton, "stop_button", 300)
+
+        dotControl = aimButton
+        play = modeButton
+        stopControl = stopButton
     }
 
     private fun refreshPanel() {
-        try { panel?.let { wm?.removeView(it) } } catch (_: Exception) {}
-        panel = null
-        play = null
+        floatingControls.forEach { view -> try { wm?.removeView(view) } catch (_: Exception) {} }
+        floatingControls.clear()
         dotControl = null
+        play = null
         stopControl = null
         showPanel()
     }
@@ -554,7 +545,8 @@ class XRecordCaptureService : Service() {
         XRecordAccessibilityService.releaseHold()
         XRecordAccessibilityService.disarm()
         handler?.removeCallbacksAndMessages(null)
-        try { wm?.removeView(panel) } catch (_: Exception) {}
+        floatingControls.forEach { view -> try { wm?.removeView(view) } catch (_: Exception) {} }
+        floatingControls.clear()
         removeCenterDot()
         display?.release()
         reader?.close()
