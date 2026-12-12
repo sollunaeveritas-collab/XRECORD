@@ -87,6 +87,7 @@ class XRecordCaptureService : Service() {
     private var colorTriggerLimit = 1
     private var colorTriggerCount = 0
     @Volatile private var colorTriggerExhausted = false
+    @Volatile private var colorModeForThisPlay = false
     private var colorTolerance = 14
     private var colorPresent = false
     private var colorHitFrames = 0
@@ -220,6 +221,7 @@ class XRecordCaptureService : Service() {
             colorTolerance = prefs.getInt("color_tolerance", 14).coerceIn(1, 60)
             colorTriggerCount = 0
             colorTriggerExhausted = false
+            colorModeForThisPlay = settingsPrefs.getBoolean("color_sensor_enabled", true)
             colorPresent = false
             colorHitFrames = 0
             colorMissFrames = 0
@@ -355,7 +357,8 @@ class XRecordCaptureService : Service() {
             // Each fresh PLAY session gets its own trigger allowance.
             colorTriggerCount = 0
             colorTriggerExhausted = false
-            colorSensorEnabled = settingsPrefs.getBoolean("color_sensor_enabled", true)
+            colorModeForThisPlay = settingsPrefs.getBoolean("color_sensor_enabled", true)
+            colorSensorEnabled = colorModeForThisPlay
             colorPresent = false
             colorHitFrames = 0
             colorMissFrames = 0
@@ -446,7 +449,7 @@ class XRecordCaptureService : Service() {
             }
             if (pointCount > 0) {
                 val prefsColor = settingsPrefs
-                colorSensorEnabled = prefsColor.getBoolean("color_sensor_enabled", true) && !colorTriggerExhausted
+                colorSensorEnabled = colorModeForThisPlay && prefsColor.getBoolean("color_sensor_enabled", true) && !colorTriggerExhausted
                 colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
                 colorTolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
                 val rawColorHit = colorSensorEnabled && samplePaletteMatch(
@@ -503,7 +506,9 @@ class XRecordCaptureService : Service() {
                         status?.text = if (reachedColorLimit) "ДАТЧИК ЦВЕТА ВЫКЛЮЧЕН" else "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
                     }
                 }
-                if (hasPreviousPixels && previousPixelCount == pointCount) {
+                // In color-sensor mode, do not fall through to the generic change detector.
+                // Otherwise it keeps producing taps after the one-shot color trigger is exhausted.
+                if (!colorModeForThisPlay && hasPreviousPixels && previousPixelCount == pointCount) {
                     var diff = 0L
                     for (i in 0 until pointCount) {
                         val a = currentPixels[i]
