@@ -14,7 +14,12 @@
         "SYSTEM_ALERT_WINDOW",
         "POST_NOTIFICATIONS",
         "VIBRATE"
-      ]
-    }
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/xrecorder-icon.png",
+        "backgroundColor": "#FF5A00"
+      }
+    },
+    "icon": "./assets/xrecorder-icon.png"
   }
 }
