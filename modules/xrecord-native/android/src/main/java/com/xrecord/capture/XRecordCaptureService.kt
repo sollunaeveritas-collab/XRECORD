@@ -233,18 +233,31 @@ class XRecordCaptureService : Service() {
         val prefs = settingsPrefs
         val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
         val opacity = prefs.getInt("panel_opacity", 95).coerceIn(0, 100)
+        val gap = (buttonSize * 0.14f).toInt().coerceAtLeast(6)
 
-        fun makeControl(label: String, color: Int, description: String, textScale: Float = 0.24f): TextView =
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xE6192532.toInt())
+                cornerRadius = buttonSize * 0.30f
+                setStroke(1, 0x553FFFFFF)
+            }
+            elevation = 8f
+        }
+
+        fun makeControl(label: String, color: Int, description: String): TextView =
             TextView(this).apply {
                 text = label
-                textSize = (buttonSize * textScale).coerceIn(12f, 19f)
+                textSize = (buttonSize * 0.40f).coerceIn(19f, 29f)
                 gravity = Gravity.CENTER
                 setTextColor(android.graphics.Color.WHITE)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(color)
-                    cornerRadius = buttonSize * 0.24f
-                    setStroke(1, 0x55FFFFFF)
+                    cornerRadius = buttonSize * 0.23f
+                    setStroke(1, 0x44FFFFFF)
                 }
                 alpha = opacity / 100f
                 isClickable = true
@@ -252,76 +265,77 @@ class XRecordCaptureService : Service() {
                 contentDescription = description
             }
 
-        val aimButton = makeControl(if (dotEnabled) "●" else "◎", 0xFF52657A.toInt(), "Включить или выключить прицел", 0.42f).apply {
+        val aimButton = makeControl(if (dotEnabled) "●" else "◎", 0xFF536579.toInt(), "Прицел: включить или выключить").apply {
             setOnClickListener { setDotEnabled(!dotEnabled) }
         }
-        val modeButton = makeControl(if (playing) "Ⅱ  ИЗМ." else "▶  ИЗМ.", if (playing) 0xFFE05B67.toInt() else 0xFF18A879.toInt(), "Включить или приостановить режим изменения").apply {
+        val modeButton = makeControl(if (playing) "Ⅱ" else "▶", if (playing) 0xFFD85B66.toInt() else 0xFF159B78.toInt(), "Режим изменения: плей или пауза").apply {
             setOnClickListener { setPlaying(!playing) }
         }
-        val stopButton = makeControl("■", 0xFFB74752.toInt(), "Остановить XRecorder", 0.36f).apply {
+        val stopButton = makeControl("■", 0xFFB94C58.toInt(), "Остановить XRecorder").apply {
             setOnClickListener { stopSelf() }
         }
 
+        val buttonParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
+        row.addView(aimButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
+        row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
+        row.addView(modeButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
+        row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(gap, 1) })
+        row.addView(stopButton, LinearLayout.LayoutParams(buttonSize, buttonSize))
+
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        fun addFloatingControl(view: View, key: String, defaultY: Int, width: Int = buttonSize, height: Int = buttonSize) {
-            val params = WindowManager.LayoutParams(
-                width, height, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = prefs.getInt("${key}_x", 18).coerceAtLeast(0)
-                y = prefs.getInt("${key}_y", defaultY).coerceAtLeast(0)
-            }
-            view.setOnTouchListener(object : View.OnTouchListener {
-                var downX = 0f
-                var downY = 0f
-                var startX = 0
-                var startY = 0
-                var dragged = false
-                val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
-                override fun onTouch(v: View, e: MotionEvent): Boolean {
-                    when (e.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downX = e.rawX; downY = e.rawY
-                            startX = params.x; startY = params.y
-                            dragged = false
-                            return true
-                        }
-                        MotionEvent.ACTION_MOVE -> {
-                            val dx = e.rawX - downX
-                            val dy = e.rawY - downY
-                            if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
-                            if (dragged) {
-                                params.x = (startX - dx.toInt()).coerceAtLeast(0)
-                                params.y = (startY + dy.toInt()).coerceAtLeast(0)
-                                try { wm?.updateViewLayout(view, params) } catch (_: Exception) {}
-                            }
-                            return true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            if (dragged) prefs.edit().putInt("${key}_x", params.x).putInt("${key}_y", params.y).apply()
-                            else v.performClick()
-                            return true
-                        }
-                        MotionEvent.ACTION_CANCEL -> return true
-                    }
-                    return true
-                }
-            })
-            try {
-                wm?.addView(view, params)
-                floatingControls.add(view)
-            } catch (_: Exception) {}
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = prefs.getInt("panel_x", 18).coerceAtLeast(0)
+            y = prefs.getInt("panel_y", 170).coerceAtLeast(0)
         }
 
-        addFloatingControl(aimButton, "aim_button", 150)
-        addFloatingControl(modeButton, "mode_button", 225, (buttonSize * 1.65f).toInt(), buttonSize)
-        addFloatingControl(stopButton, "stop_button", 300)
+        row.setOnTouchListener(object : View.OnTouchListener {
+            var downX = 0f
+            var downY = 0f
+            var startX = 0
+            var startY = 0
+            var dragged = false
+            val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.rawX; downY = e.rawY
+                        startX = params.x; startY = params.y
+                        dragged = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - downX
+                        val dy = e.rawY - downY
+                        if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
+                        if (dragged) {
+                            params.x = (startX - dx.toInt()).coerceAtLeast(0)
+                            params.y = (startY + dy.toInt()).coerceAtLeast(0)
+                            try { wm?.updateViewLayout(row, params) } catch (_: Exception) {}
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (dragged) prefs.edit().putInt("panel_x", params.x).putInt("panel_y", params.y).apply()
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> return true
+                }
+                return true
+            }
+        })
 
-        dotControl = aimButton
-        play = modeButton
-        stopControl = stopButton
+        try {
+            wm?.addView(row, params)
+            floatingControls.add(row)
+            dotControl = aimButton
+            play = modeButton
+            stopControl = stopButton
+        } catch (_: Exception) {}
     }
 
     private fun refreshPanel() {
@@ -460,6 +474,14 @@ class XRecordCaptureService : Service() {
                     if (!colorPresent && colorHitFrames >= 3 && limitAvailable) {
                         colorPresent = true
                         colorTriggerCount++
+                        val reachedColorLimit = colorTriggerLimit > 0 && colorTriggerCount >= colorTriggerLimit
+                        if (reachedColorLimit) {
+                            colorSensorEnabled = false
+                            prefsColor.edit().putBoolean("color_sensor_enabled", false).apply()
+                            colorPresent = false
+                            colorHitFrames = 0
+                            colorMissFrames = 0
+                        }
                         lastDetection = System.currentTimeMillis()
                         count++
                         val xRatio = prefsColor.getFloat("tap_x_ratio", -1f)
@@ -484,7 +506,7 @@ class XRecordCaptureService : Service() {
                                 .notify(NOTIFICATION_ID, notification("Датчик цвета • срабатывание " + colorTriggerCount))
                         }
                         if (delay > 0) handler?.postDelayed(sendColorTap, delay.toLong()) else sendColorTap.run()
-                        status?.text = "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
+                        status?.text = if (reachedColorLimit) "ДАТЧИК ЦВЕТА ВЫКЛЮЧЕН" else "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
                     }
                 }
                 if (hasPreviousPixels && previousPixelCount == pointCount) {
