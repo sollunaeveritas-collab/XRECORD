@@ -16,6 +16,8 @@ XRecorder monitors visual changes locally using Android MediaProjection, provide
 - App settings are stored in Android SharedPreferences and restored when the app opens.
 - Android 13+ notification permission is requested before capture starts; the foreground notification uses a fresh channel for the 3.0 release.
 - The frame loop reuses pixel buffers to avoid allocating a new list/array on every sample.
+- Sampling callbacks are removed while paused instead of polling in the background; the screen reader buffer count is reduced to lower memory use.
+- SharedPreferences are cached by the capture service to reduce repeated lookups.
 
 ## Permissions
 
@@ -33,7 +35,9 @@ Accessibility gestures are powerful. Use them only in apps you own or are author
 - Tap point: physical screen pixels; the app displays the current resolution and offers a point picker.
 - Tap delay: 0–2000 ms.
 - Central marker: size 2–20 dp, opacity 10–100%, X/Y offset −500…500 dp.
-- Floating panel: button size 44–84 dp, opacity 20–100%.
+- Three independently movable floating buttons: center aim toggle, change-detection mode toggle, and stop.
+- Each floating button stores its own screen position and restores it after service restarts.
+- Floating controls: button size 44–84 dp, opacity 0–100% (0% makes them invisible but still touchable).
 
 All committed settings are persisted locally. They remain on the device across app restarts and normal app updates; uninstalling the app or clearing its storage removes them.
 
