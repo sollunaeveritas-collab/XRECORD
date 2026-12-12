@@ -414,15 +414,20 @@ export default function App() {
         <View style={styles.card}>
           <Text style={styles.cardLead}>Плавающие кнопки: прицел, режим изменения и остановка. Их можно перемещать вместе. Непрозрачность 0% делает их невидимыми, но они остаются нажимаемыми.</Text>
           <View style={styles.panelPreview}>
-            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100 }]}>
-              <Text style={styles.previewPlayText}>◎  ПРИЦЕЛ</Text>
-            </View>
-            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100, backgroundColor: "#18A879" }]}>
-              <Text style={styles.previewPlayText}>▶  ИЗМ.</Text>
-            </View>
-            <View style={[styles.previewClose, { width: numberValue(panelButtonSize, 44, 84, 56), height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100 }]}>
-              <Text style={styles.previewCloseText}>■</Text>
-            </View>
+            {[
+              { icon: "◎", color: "#536579" },
+              { icon: "▶", color: "#159B78" },
+              { icon: "■", color: "#B94C58" },
+            ].map((item, index) => (
+              <View key={index} style={[styles.previewControl, {
+                width: numberValue(panelButtonSize, 44, 84, 56),
+                height: numberValue(panelButtonSize, 44, 84, 56),
+                opacity: numberValue(panelOpacity, 0, 100, 95) / 100,
+                backgroundColor: item.color,
+              }]}>
+                <Text style={styles.previewPlayText}>{item.icon}</Text>
+              </View>
+            ))}
           </View>
           <Text style={styles.helperBlock}>Каждую кнопку можно перемещать отдельно. Положение каждой сохраняется автоматически.</Text>
           <View style={styles.fieldRow}>
@@ -515,8 +520,8 @@ const styles = StyleSheet.create({
   resolutionPill: { alignSelf: "flex-start", marginTop: 9, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: "#1D2D3B" },
   resolutionText: { color: "#8FD8BF", fontSize: 8, fontWeight: "900", letterSpacing: 0.4 },
   buttonPair: { flexDirection: "row", gap: 9, marginTop: 2 },
-  panelPreview: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, padding: 15, backgroundColor: "#202C39", borderRadius: 13, marginTop: 10 },
-  previewPlay: { width: 150, borderRadius: 16, backgroundColor: "#18A879", alignItems: "center", justifyContent: "center" },
+  panelPreview: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 12, backgroundColor: "#202C39", borderRadius: 16, marginTop: 10 },
+  previewControl: { borderRadius: 14, borderWidth: 1, borderColor: "#55FFFFFF", alignItems: "center", justifyContent: "center" },
   previewPlayText: { color: "#FFFFFF", fontSize: 10, fontWeight: "900", letterSpacing: 0.7 },
   previewClose: { borderRadius: 50, backgroundColor: "#273444", alignItems: "center", justifyContent: "center" },
   previewCloseText: { color: "#FFFFFF", fontSize: 21, fontWeight: "500" },
