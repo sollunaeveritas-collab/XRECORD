@@ -178,7 +178,7 @@ export default function App() {
 
   const saveDotSettings = async () => {
     const size = numberValue(dotSize, 2, 20, DEFAULTS.dotSize);
-    const opacity = numberValue(dotOpacity, 10, 100, DEFAULTS.dotOpacity);
+    const opacity = numberValue(dotOpacity, 0, 100, DEFAULTS.dotOpacity);
     const x = numberValue(dotOffsetX, -500, 500, DEFAULTS.dotOffsetX);
     const y = numberValue(dotOffsetY, -500, 500, DEFAULTS.dotOffsetY);
     await XRecordNative.setDotSettings(size, opacity, x, y);
@@ -191,7 +191,7 @@ export default function App() {
 
   const savePanelSettings = async () => {
     const size = numberValue(panelButtonSize, 44, 84, DEFAULTS.panelButtonSize);
-    const opacity = numberValue(panelOpacity, 20, 100, DEFAULTS.panelOpacity);
+    const opacity = numberValue(panelOpacity, 0, 100, DEFAULTS.panelOpacity);
     await XRecordNative.setPanelSettings(size, opacity);
     setPanelButtonSize(String(size));
     setPanelOpacity(String(opacity));
@@ -404,7 +404,7 @@ export default function App() {
           <Text style={styles.cardLead}>Небольшая точка поверх экрана. Она не перехватывает касания.</Text>
           <View style={styles.fieldRow}>
             {field("Размер (2–20 dp)", dotSize, setDotSize, 2, "По умолчанию: 4")}
-            {field("Прозрачность (10–100%)", dotOpacity, setDotOpacity, 3)}
+            {field("Непрозрачность (0–100%)", dotOpacity, setDotOpacity, 3)}
           </View>
           <Text style={styles.helperBlock}>Точка всегда находится по центру экрана.</Text>
           {saveButton("СОХРАНИТЬ НАСТРОЙКИ ТОЧКИ", saveDotSettings)}
@@ -412,19 +412,22 @@ export default function App() {
 
         <Text style={styles.sectionTitle}>ПЛАВАЮЩАЯ ПАНЕЛЬ</Text>
         <View style={styles.card}>
-          <Text style={styles.cardLead}>В окне будет одна большая кнопка Плей/Пауза и отдельный крестик закрытия.</Text>
+          <Text style={styles.cardLead}>Плавающие кнопки: прицел, режим изменения и остановка. Их можно перемещать вместе. Непрозрачность 0% делает их невидимыми, но они остаются нажимаемыми.</Text>
           <View style={styles.panelPreview}>
-            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
-              <Text style={styles.previewPlayText}>▶  ПЛЕЙ</Text>
+            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100 }]}>
+              <Text style={styles.previewPlayText}>◎  ПРИЦЕЛ</Text>
             </View>
-            <View style={[styles.previewClose, { width: numberValue(panelButtonSize, 44, 84, 56) * 0.72, height: numberValue(panelButtonSize, 44, 84, 56) * 0.72, opacity: numberValue(panelOpacity, 20, 100, 95) / 100 }]}>
-              <Text style={styles.previewCloseText}>×</Text>
+            <View style={[styles.previewPlay, { height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100, backgroundColor: "#18A879" }]}>
+              <Text style={styles.previewPlayText}>▶  ИЗМ.</Text>
+            </View>
+            <View style={[styles.previewClose, { width: numberValue(panelButtonSize, 44, 84, 56), height: numberValue(panelButtonSize, 44, 84, 56), opacity: numberValue(panelOpacity, 0, 100, 95) / 100 }]}>
+              <Text style={styles.previewCloseText}>■</Text>
             </View>
           </View>
-          <Text style={styles.helperBlock}>Перетащи плавающую панель в нужное место — позиция сохранится автоматически.</Text>
+          <Text style={styles.helperBlock}>Перетащи любую кнопку — все три переместятся вместе. Положение сохраняется автоматически.</Text>
           <View style={styles.fieldRow}>
             {field("Размер кнопок (44–84 dp)", panelButtonSize, setPanelButtonSize, 2)}
-            {field("Прозрачность (20–100%)", panelOpacity, setPanelOpacity, 3)}
+            {field("Непрозрачность (0–100%)", panelOpacity, setPanelOpacity, 3)}
           </View>
           {saveButton("СОХРАНИТЬ ВНЕШНИЙ ВИД ПАНЕЛИ", savePanelSettings)}
         </View>
