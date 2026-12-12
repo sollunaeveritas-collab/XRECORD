@@ -94,7 +94,12 @@ class XRecordAccessibilityService : AccessibilityService() {
                 setOnClickListener {
                     val x = marker.pointX.toInt().coerceIn(0, metrics.widthPixels - 1)
                     val y = marker.pointY.toInt().coerceIn(0, metrics.heightPixels - 1)
-                    getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("tap_x", x).putInt("tap_y", y).apply()
+                    getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit()
+                        .putInt("tap_x", x)
+                        .putInt("tap_y", y)
+                        .putFloat("tap_x_ratio", x.toFloat() / (metrics.widthPixels - 1).coerceAtLeast(1))
+                        .putFloat("tap_y_ratio", y.toFloat() / (metrics.heightPixels - 1).coerceAtLeast(1))
+                        .apply()
                     sendBroadcast(Intent(ACTION_POINT_SELECTED).setPackage(packageName).putExtra("x", x).putExtra("y", y))
                     closePicker()
                 }
