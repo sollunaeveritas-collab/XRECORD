@@ -36,7 +36,11 @@ class XRecordCaptureService : Service() {
         const val ACTION_DOT_STOP = "com.xrecord.DOT_STOP"
         const val ACTION_DOT_REFRESH = "com.xrecord.DOT_REFRESH"
         @Volatile private var runningInstance: XRecordCaptureService? = null
-        fun refreshPanelIfRunning() { runningInstance?.refreshPanel() }
+        fun refreshPanelIfRunning() {
+            runningInstance?.let { service ->
+                if (service.projection != null) service.refreshPanel()
+            }
+        }
     }
 
     private var projection: MediaProjection? = null
