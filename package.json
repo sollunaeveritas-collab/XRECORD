@@ -1,6 +1,6 @@
 {
-  "name": "xrecord",
-  "version": "2.6.1",
+  "name": "xrecorder",
+  "version": "3.0.0",
   "private": true,
   "main": "expo/AppEntry",
   "scripts": {

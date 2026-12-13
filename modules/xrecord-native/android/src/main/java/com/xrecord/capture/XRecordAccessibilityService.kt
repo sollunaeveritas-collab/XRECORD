@@ -66,8 +66,14 @@ class XRecordAccessibilityService : AccessibilityService() {
             windowManager = wm
             val prefs = getSharedPreferences("xrecord", Context.MODE_PRIVATE)
             val metrics = resources.displayMetrics
-            val initialX = prefs.getInt("tap_x", metrics.widthPixels / 2).coerceIn(24, metrics.widthPixels - 24)
-            val initialY = prefs.getInt("tap_y", metrics.heightPixels / 2).coerceIn(24, metrics.heightPixels - 120)
+            val xRatio = prefs.getFloat("tap_x_ratio", -1f)
+            val yRatio = prefs.getFloat("tap_y_ratio", -1f)
+            val initialXValue = if (xRatio >= 0f) xRatio.coerceIn(0f, 1f) * (metrics.widthPixels - 1)
+                else prefs.getInt("tap_x", metrics.widthPixels / 2).toFloat()
+            val initialYValue = if (yRatio >= 0f) yRatio.coerceIn(0f, 1f) * (metrics.heightPixels - 1)
+                else prefs.getInt("tap_y", metrics.heightPixels / 2).toFloat()
+            val initialX = initialXValue.toInt().coerceIn(24, (metrics.widthPixels - 24).coerceAtLeast(24))
+            val initialY = initialYValue.toInt().coerceIn(24, (metrics.heightPixels - 120).coerceAtLeast(24))
             val root = FrameLayout(this).apply { setBackgroundColor(0x33000000) }
             val marker = TargetMarker(this, initialX.toFloat(), initialY.toFloat())
             root.addView(marker, FrameLayout.LayoutParams(-1, -1))
@@ -94,7 +100,12 @@ class XRecordAccessibilityService : AccessibilityService() {
                 setOnClickListener {
                     val x = marker.pointX.toInt().coerceIn(0, metrics.widthPixels - 1)
                     val y = marker.pointY.toInt().coerceIn(0, metrics.heightPixels - 1)
-                    getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit().putInt("tap_x", x).putInt("tap_y", y).apply()
+                    getSharedPreferences("xrecord", Context.MODE_PRIVATE).edit()
+                        .putInt("tap_x", x)
+                        .putInt("tap_y", y)
+                        .putFloat("tap_x_ratio", x.toFloat() / (metrics.widthPixels - 1).coerceAtLeast(1))
+                        .putFloat("tap_y_ratio", y.toFloat() / (metrics.heightPixels - 1).coerceAtLeast(1))
+                        .apply()
                     sendBroadcast(Intent(ACTION_POINT_SELECTED).setPackage(packageName).putExtra("x", x).putExtra("y", y))
                     closePicker()
                 }
