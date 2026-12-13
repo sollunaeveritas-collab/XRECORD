@@ -75,7 +75,12 @@ private class OverlaySquareView(
         val inset = density
         val radius = side * 0.19f
         val rect = RectF(inset, inset, width - inset, height - inset)
-        fill.color = if (icon == "PLAY" && active) 0xFFE05B67.toInt() else fillColor
+        fill.color = when {
+            icon == "PLAY" && active -> 0xFFE05B67.toInt()
+            icon == "AIM" && active -> 0xFF238A70.toInt()
+            icon == "REFERENCE" && active -> 0xFF9864D5.toInt()
+            else -> fillColor
+        }
         canvas.drawRoundRect(rect, radius, radius, fill)
         canvas.drawRoundRect(rect, radius, radius, border)
 
@@ -301,6 +306,7 @@ class XRecordCaptureService : Service() {
         referenceChangeFrames = 0
         referenceCaptureAtMs = SystemClock.elapsedRealtime() + delaySeconds * 1000L
         referenceModeArmed = true
+        referenceControl?.setActive(true)
         referenceControl?.setCounter(delaySeconds.toString())
         handler?.removeCallbacks(loop)
         handler?.post(loop)
