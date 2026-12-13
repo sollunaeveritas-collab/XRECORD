@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Path
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -22,7 +26,117 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import android.os.SystemClock
+
+
+private class OverlaySquareView(
+    context: Context,
+    private val icon: String,
+    initialColor: Int
+) : View(context) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = context.resources.displayMetrics.density
+        color = 0x66FFFFFF
+    }
+    private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = android.graphics.Color.WHITE
+    }
+    private var fillColor = initialColor
+    private var active = false
+    private var counter: String? = null
+    private val density = context.resources.displayMetrics.density
+
+    fun setActive(value: Boolean) {
+        active = value
+        invalidate()
+    }
+
+    fun setCounter(value: String?) {
+        if (counter != value) {
+            counter = value
+            invalidate()
+        }
+    }
+
+    fun resetVisual() {
+        counter = null
+        active = false
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val side = minOf(width, height).toFloat()
+        if (side <= 0f) return
+        val inset = density
+        val radius = side * 0.19f
+        val rect = RectF(inset, inset, width - inset, height - inset)
+        fill.color = if (icon == "PLAY" && active) 0xFFE05B67.toInt() else fillColor
+        canvas.drawRoundRect(rect, radius, radius, fill)
+        canvas.drawRoundRect(rect, radius, radius, border)
+
+        val cx = width / 2f
+        val cy = height / 2f
+        val unit = side
+        val text = counter
+        if (text != null) {
+            glyph.textSize = unit * 0.38f
+            glyph.typeface = android.graphics.Typeface.create("sans-serif-bold", android.graphics.Typeface.BOLD)
+            glyph.textAlign = Paint.Align.CENTER
+            val metrics = glyph.fontMetrics
+            canvas.drawText(text, cx, cy - (metrics.ascent + metrics.descent) / 2f, glyph)
+            return
+        }
+
+        when (icon) {
+            "AIM" -> {
+                glyph.style = Paint.Style.STROKE
+                glyph.strokeWidth = unit * 0.065f
+                canvas.drawCircle(cx, cy, unit * 0.29f, glyph)
+                canvas.drawCircle(cx, cy, unit * 0.13f, glyph)
+                glyph.style = Paint.Style.FILL
+                canvas.drawCircle(cx, cy, unit * 0.045f, glyph)
+            }
+            "PLAY" -> {
+                if (active) {
+                    val barW = unit * 0.105f
+                    val barH = unit * 0.38f
+                    canvas.drawRoundRect(RectF(cx - unit * 0.20f, cy - barH / 2, cx - unit * 0.20f + barW, cy + barH / 2), unit * 0.025f, unit * 0.025f, glyph)
+                    canvas.drawRoundRect(RectF(cx + unit * 0.095f, cy - barH / 2, cx + unit * 0.095f + barW, cy + barH / 2), unit * 0.025f, unit * 0.025f, glyph)
+                } else {
+                    val path = Path().apply {
+                        moveTo(cx - unit * 0.13f, cy - unit * 0.25f)
+                        lineTo(cx + unit * 0.25f, cy)
+                        lineTo(cx - unit * 0.13f, cy + unit * 0.25f)
+                        close()
+                    }
+                    canvas.drawPath(path, glyph)
+                }
+            }
+            "STOP" -> {
+                val r = RectF(cx - unit * 0.20f, cy - unit * 0.20f, cx + unit * 0.20f, cy + unit * 0.20f)
+                canvas.drawRoundRect(r, unit * 0.025f, unit * 0.025f, glyph)
+            }
+            "REFERENCE" -> {
+                glyph.style = Paint.Style.STROKE
+                glyph.strokeWidth = unit * 0.065f
+                canvas.drawCircle(cx, cy, unit * 0.29f, glyph)
+                canvas.drawLine(cx - unit * 0.40f, cy, cx - unit * 0.16f, cy, glyph)
+                canvas.drawLine(cx + unit * 0.16f, cy, cx + unit * 0.40f, cy, glyph)
+                canvas.drawLine(cx, cy - unit * 0.40f, cx, cy - unit * 0.16f, glyph)
+                canvas.drawLine(cx, cy + unit * 0.16f, cx, cy + unit * 0.40f, glyph)
+                glyph.style = Paint.Style.FILL
+                canvas.drawCircle(cx, cy, unit * 0.085f, glyph)
+            }
+        }
+        glyph.style = Paint.Style.FILL
+        glyph.textAlign = Paint.Align.LEFT
+    }
+}
 
 class XRecordCaptureService : Service() {
     companion object {
@@ -63,9 +177,10 @@ class XRecordCaptureService : Service() {
     private var wm: WindowManager? = null
     private val floatingControls = mutableListOf<View>()
     private var status: TextView? = null
-    private var play: TextView? = null
-    private var dotControl: TextView? = null
-    private var stopControl: TextView? = null
+    private var play: OverlaySquareView? = null
+    private var dotControl: OverlaySquareView? = null
+    private var stopControl: OverlaySquareView? = null
+    private var referenceControl: OverlaySquareView? = null
     private var dotView: View? = null
     private val settingsPrefs by lazy { getSharedPreferences("xrecord", Context.MODE_PRIVATE) }
     private var dotEnabled = false
@@ -88,6 +203,11 @@ class XRecordCaptureService : Service() {
     private var colorTriggerCount = 0
     @Volatile private var colorTriggerExhausted = false
     @Volatile private var colorModeForThisPlay = false
+    @Volatile private var referenceModeArmed = false
+    private var referenceCaptureAtMs = 0L
+    private var referenceBaselineColor: Int? = null
+    private var referenceChangeFrames = 0
+    private var referenceChangeThreshold = 35
     private var colorTolerance = 14
     private var colorPresent = false
     private var colorHitFrames = 0
@@ -137,6 +257,60 @@ class XRecordCaptureService : Service() {
             }
         }
         return samples >= 7 && matches >= 6
+    }
+
+    private fun averageCenterColor(
+        buffer: java.nio.ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
+        centerX: Int,
+        centerY: Int
+    ): Int {
+        var red = 0
+        var green = 0
+        var blue = 0
+        var samples = 0
+        for (dy in -1..1) for (dx in -1..1) {
+            val x = (centerX + dx * 6).coerceIn(0, screenW - 1)
+            val y = (centerY + dy * 6).coerceIn(0, screenH - 1)
+            val index = y * rowStride + x * pixelStride
+            if (index >= 0 && index + 2 < buffer.capacity()) {
+                red += buffer.get(index).toInt() and 255
+                green += buffer.get(index + 1).toInt() and 255
+                blue += buffer.get(index + 2).toInt() and 255
+                samples++
+            }
+        }
+        if (samples == 0) return 0
+        return ((red / samples) shl 16) or ((green / samples) shl 8) or (blue / samples)
+    }
+
+    private fun rgbDistance(first: Int, second: Int): Int {
+        val dr = ((first shr 16) and 255) - ((second shr 16) and 255)
+        val dg = ((first shr 8) and 255) - ((second shr 8) and 255)
+        val db = (first and 255) - (second and 255)
+        return sqrt((dr * dr + dg * dg + db * db).toDouble()).roundToInt()
+    }
+
+    private fun startReferenceMode() {
+        if (projection == null || reader == null) return
+        if (playing) setPlaying(false)
+        referenceChangeThreshold = settingsPrefs.getInt("reference_change_threshold", 35).coerceIn(1, 150)
+        val delaySeconds = settingsPrefs.getInt("reference_delay_seconds", 3).coerceIn(1, 60)
+        referenceBaselineColor = null
+        referenceChangeFrames = 0
+        referenceCaptureAtMs = SystemClock.elapsedRealtime() + delaySeconds * 1000L
+        referenceModeArmed = true
+        referenceControl?.setCounter(delaySeconds.toString())
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, notification("Фиксация цвета через $delaySeconds сек."))
+    }
+
+    private fun cancelReferenceMode() {
+        referenceModeArmed = false
+        referenceBaselineColor = null
+        referenceChangeFrames = 0
+        referenceControl?.resetVisual()
     }
 
     private val loop = object : Runnable {
@@ -247,36 +421,28 @@ class XRecordCaptureService : Service() {
         if (!Settings.canDrawOverlays(this)) return
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = settingsPrefs
-        val buttonSize = prefs.getInt("panel_button_size", 56).coerceIn(44, 84)
+        val density = resources.displayMetrics.density
+        val buttonDp = prefs.getInt("panel_button_size", 64).coerceIn(48, 140)
+        val buttonPx = (buttonDp * density).roundToInt().coerceAtLeast(1)
         val opacity = prefs.getInt("panel_opacity", 95).coerceIn(0, 100)
+        val locked = prefs.getBoolean("panel_locked", false)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
 
-        fun addCube(label: String, color: Int, description: String, key: String, defaultX: Int, defaultY: Int): TextView {
-            val cube = TextView(this).apply {
-                text = label
-                textSize = (buttonSize * 0.42f).coerceIn(20f, 30f)
-                gravity = Gravity.CENTER
-                setTextColor(android.graphics.Color.WHITE)
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(color)
-                    cornerRadius = buttonSize * 0.20f
-                    setStroke(1, 0x55FFFFFF.toInt())
-                }
+        fun addCube(icon: String, color: Int, description: String, key: String, defaultYDp: Int): OverlaySquareView {
+            val cube = OverlaySquareView(this, icon, color).apply {
                 alpha = opacity / 100f
-                elevation = 10f
                 isClickable = true
-                isFocusable = true
+                isFocusable = false
                 contentDescription = description
             }
             val params = WindowManager.LayoutParams(
-                buttonSize, buttonSize, type,
+                buttonPx, buttonPx, type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = prefs.getInt("${key}_x", defaultX).coerceAtLeast(0)
-                y = prefs.getInt("${key}_y", defaultY).coerceAtLeast(0)
+                x = prefs.getInt("${key}_x", (18 * density).roundToInt()).coerceAtLeast(0)
+                y = prefs.getInt("${key}_y", (defaultYDp * density).roundToInt()).coerceAtLeast(0)
             }
             cube.setOnTouchListener(object : View.OnTouchListener {
                 var downX = 0f
@@ -286,17 +452,21 @@ class XRecordCaptureService : Service() {
                 var dragged = false
                 val touchSlop = ViewConfiguration.get(this@XRecordCaptureService).scaledTouchSlop
                 override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    // In locked mode let the normal click listener receive taps, but never drag.
+                    if (locked) return false
                     when (e.action) {
                         MotionEvent.ACTION_DOWN -> {
-                            downX = e.rawX; downY = e.rawY
-                            startX = params.x; startY = params.y
+                            downX = e.rawX
+                            downY = e.rawY
+                            startX = params.x
+                            startY = params.y
                             dragged = false
                             return true
                         }
                         MotionEvent.ACTION_MOVE -> {
                             val dx = e.rawX - downX
                             val dy = e.rawY - downY
-                            if (!dragged && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) dragged = true
+                            if (!dragged && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragged = true
                             if (dragged) {
                                 params.x = (startX - dx.toInt()).coerceAtLeast(0)
                                 params.y = (startY + dy.toInt()).coerceAtLeast(0)
@@ -305,8 +475,11 @@ class XRecordCaptureService : Service() {
                             return true
                         }
                         MotionEvent.ACTION_UP -> {
-                            if (dragged) prefs.edit().putInt("${key}_x", params.x).putInt("${key}_y", params.y).apply()
-                            else v.performClick()
+                            if (dragged) {
+                                prefs.edit().putInt("${key}_x", params.x).putInt("${key}_y", params.y).apply()
+                            } else {
+                                v.performClick()
+                            }
                             return true
                         }
                         MotionEvent.ACTION_CANCEL -> return true
@@ -321,14 +494,20 @@ class XRecordCaptureService : Service() {
             return cube
         }
 
-        dotControl = addCube(if (dotEnabled) "●" else "◎", 0xFF536579.toInt(), "Прицел: включить или выключить", "aim_button", 18, 170).apply {
+        dotControl = addCube("AIM", 0xFF536579.toInt(), "Прицел: включить или выключить", "aim_button", 170).apply {
             setOnClickListener { setDotEnabled(!dotEnabled) }
         }
-        play = addCube(if (playing) "Ⅱ" else "▶", 0xFF159B78.toInt(), "Режим изменения: плей или пауза", "mode_button", 18, 240).apply {
+        play = addCube("PLAY", 0xFF159B78.toInt(), "Запуск или пауза обнаружения", "mode_button", 245).apply {
+            setActive(playing)
             setOnClickListener { setPlaying(!playing) }
         }
-        stopControl = addCube("■", 0xFFB94C58.toInt(), "Остановить XRecorder", "stop_button", 18, 310).apply {
+        stopControl = addCube("STOP", 0xFFB94C58.toInt(), "Остановить XRecorder", "stop_button", 320).apply {
             setOnClickListener { stopSelf() }
+        }
+        referenceControl = addCube("REFERENCE", 0xFF8052B8.toInt(), "Режим фиксации и изменения цвета", "reference_button", 395).apply {
+            setOnClickListener {
+                if (referenceModeArmed) cancelReferenceMode() else startReferenceMode()
+            }
         }
     }
 
@@ -338,6 +517,7 @@ class XRecordCaptureService : Service() {
         dotControl = null
         play = null
         stopControl = null
+        referenceControl = null
         showPanel()
     }
 
@@ -349,11 +529,9 @@ class XRecordCaptureService : Service() {
         previousPixelCount = 0
         if (value) XRecordAccessibilityService.arm() else XRecordAccessibilityService.disarm()
         status?.text = if (value) "АКТИВНО" else "ПАУЗА"
-        play?.text = if (value) "Ⅱ  ИЗМ." else "▶  ИЗМ."
-        (play?.background as? android.graphics.drawable.GradientDrawable)?.setColor(
-            if (value) 0xFFE05B67.toInt() else 0xFF18A879.toInt()
-        )
+        play?.setActive(value)
         if (value) {
+            if (referenceModeArmed) cancelReferenceMode()
             // Each fresh PLAY session gets its own trigger allowance.
             colorTriggerCount = 0
             colorTriggerExhausted = false
@@ -377,10 +555,7 @@ class XRecordCaptureService : Service() {
         dotEnabled = enabled
         if (enabled) showCenterDot() else removeCenterDot()
         settingsPrefs.edit().putBoolean("dot_enabled", enabled).apply()
-        dotControl?.text = if (enabled) "●" else "◎"
-        (dotControl?.background as? android.graphics.drawable.GradientDrawable)?.setColor(
-            if (enabled) 0xFF238A70.toInt() else 0xFF52657A.toInt()
-        )
+        dotControl?.setActive(enabled)
     }
 
     private fun showCenterDot() {
@@ -449,6 +624,63 @@ class XRecordCaptureService : Service() {
             }
             if (pointCount > 0) {
                 val prefsColor = settingsPrefs
+                if (referenceModeArmed) {
+                    val now = SystemClock.elapsedRealtime()
+                    val remaining = ((referenceCaptureAtMs - now + 999L) / 1000L).toInt()
+                    if (remaining > 0) {
+                        referenceControl?.setCounter(remaining.toString())
+                    } else {
+                        val observedColor = averageCenterColor(buffer, rowStride, pixelStride, cx, cy)
+                        val baseline = referenceBaselineColor
+                        if (baseline == null) {
+                            referenceBaselineColor = observedColor
+                            referenceChangeFrames = 0
+                            referenceControl?.setCounter(null)
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification("Цвет зафиксирован • ожидание изменения"))
+                        } else {
+                            val distance = rgbDistance(observedColor, baseline)
+                            if (distance >= referenceChangeThreshold) {
+                                referenceChangeFrames = (referenceChangeFrames + 1).coerceAtMost(2)
+                            } else {
+                                referenceChangeFrames = 0
+                            }
+                            if (referenceChangeFrames >= 2) {
+                                referenceModeArmed = false
+                                referenceBaselineColor = null
+                                referenceChangeFrames = 0
+                                referenceControl?.resetVisual()
+                                lastDetection = System.currentTimeMillis()
+                                count++
+                                val eventCount = count
+                                val tapXRatio = prefsColor.getFloat("tap_x_ratio", -1f)
+                                val tapYRatio = prefsColor.getFloat("tap_y_ratio", -1f)
+                                val px = if (tapXRatio >= 0f) (tapXRatio.coerceIn(0f, 1f) * (screenW - 1)).roundToInt()
+                                    else prefsColor.getInt("tap_x", screenW / 2).coerceIn(0, screenW - 1)
+                                val py = if (tapYRatio >= 0f) (tapYRatio.coerceIn(0f, 1f) * (screenH - 1)).roundToInt()
+                                    else prefsColor.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
+                                val delay = prefsColor.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
+                                val startedAt = SystemClock.elapsedRealtime()
+                                val fireReferenceTap = Runnable {
+                                    val sent = XRecordAccessibilityService.tap(px, py)
+                                    val elapsed = (SystemClock.elapsedRealtime() - startedAt).toInt()
+                                    sendBroadcast(Intent(ACTION_DETECTED).setPackage(packageName)
+                                        .putExtra("timestamp", System.currentTimeMillis())
+                                        .putExtra("difference", distance)
+                                        .putExtra("count", eventCount)
+                                        .putExtra("tapSent", sent)
+                                        .putExtra("latencyMs", elapsed))
+                                    getSystemService(NotificationManager::class.java)
+                                        .notify(NOTIFICATION_ID, notification("Режим 2 • цвет изменился"))
+                                }
+                                if (delay > 0) handler?.postDelayed(fireReferenceTap, delay.toLong()) else fireReferenceTap.run()
+                                XRecordAccessibilityService.releaseHold()
+                            }
+                        }
+                    }
+                }
+                if (!referenceModeArmed) {
+                val prefsColor = settingsPrefs
                 colorSensorEnabled = colorModeForThisPlay && prefsColor.getBoolean("color_sensor_enabled", true) && !colorTriggerExhausted
                 colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
                 colorTolerance = prefsColor.getInt("color_tolerance", 14).coerceIn(1, 60)
@@ -501,6 +733,7 @@ class XRecordCaptureService : Service() {
                                 .putExtra("latencyMs", elapsed))
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification("Датчик цвета • срабатывание " + colorTriggerCount))
+                            if (playing) setPlaying(false)
                         }
                         if (delay > 0) handler?.postDelayed(sendColorTap, delay.toLong()) else sendColorTap.run()
                         status?.text = if (reachedColorLimit) "ДАТЧИК ЦВЕТА ВЫКЛЮЧЕН" else "ЦВЕТ • СРАБАТЫВАНИЕ " + colorTriggerCount
@@ -539,15 +772,17 @@ class XRecordCaptureService : Service() {
                             else prefsNow.getInt("tap_y", screenH * 2 / 3).coerceIn(0, screenH - 1)
                         tapDelayMs = prefsNow.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
                         val detectedAt = SystemClock.elapsedRealtime()
+                        val eventCount = count
                         val performTap = Runnable {
                             val sent = XRecordAccessibilityService.tap(tapX, tapY)
                             val totalMs = (SystemClock.elapsedRealtime() - detectedAt).toInt() + latencyMs
                             sendBroadcast(Intent(ACTION_DETECTED).setPackage(packageName)
                                 .putExtra("timestamp", System.currentTimeMillis())
                                 .putExtra("difference", avg)
-                                .putExtra("count", count)
+                                .putExtra("count", eventCount)
                                 .putExtra("tapSent", sent)
                                 .putExtra("latencyMs", totalMs))
+                            if (playing) setPlaying(false)
                         }
                         if (tapDelayMs > 0) handler?.postDelayed(performTap, tapDelayMs.toLong()) else performTap.run()
                         status?.text = "ОБНАРУЖЕНО: #$count"
@@ -557,6 +792,7 @@ class XRecordCaptureService : Service() {
                             status?.text = if (playing) "АКТИВНО" else "ПАУЗА"
                         }, 700)
                     }
+                }
                 }
                 System.arraycopy(currentPixels, 0, previousPixels, 0, pointCount)
                 previousPixelCount = pointCount
@@ -568,6 +804,8 @@ class XRecordCaptureService : Service() {
 
     override fun onDestroy() {
         playing=false
+        referenceModeArmed = false
+        referenceBaselineColor = null
         if (runningInstance === this) runningInstance = null
         XRecordAccessibilityService.releaseHold()
         XRecordAccessibilityService.disarm()
