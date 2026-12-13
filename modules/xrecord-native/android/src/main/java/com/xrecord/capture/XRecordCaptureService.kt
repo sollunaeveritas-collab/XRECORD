@@ -302,6 +302,8 @@ class XRecordCaptureService : Service() {
         referenceCaptureAtMs = SystemClock.elapsedRealtime() + delaySeconds * 1000L
         referenceModeArmed = true
         referenceControl?.setCounter(delaySeconds.toString())
+        handler?.removeCallbacks(loop)
+        handler?.post(loop)
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification("Фиксация цвета через $delaySeconds сек."))
     }
@@ -311,13 +313,14 @@ class XRecordCaptureService : Service() {
         referenceBaselineColor = null
         referenceChangeFrames = 0
         referenceControl?.resetVisual()
+        if (!playing) handler?.removeCallbacks(loop)
     }
 
     private val loop = object : Runnable {
         override fun run() {
-            if (!playing) return
+            if (!playing && !referenceModeArmed) return
             sampleFrame()
-            if (playing) handler?.postDelayed(this, 70L)
+            if (playing || referenceModeArmed) handler?.postDelayed(this, 70L)
         }
     }
 
@@ -624,6 +627,7 @@ class XRecordCaptureService : Service() {
             }
             if (pointCount > 0) {
                 val prefsColor = settingsPrefs
+                val referenceModeWasActive = referenceModeArmed
                 if (referenceModeArmed) {
                     val now = SystemClock.elapsedRealtime()
                     val remaining = ((referenceCaptureAtMs - now + 999L) / 1000L).toInt()
@@ -679,7 +683,7 @@ class XRecordCaptureService : Service() {
                         }
                     }
                 }
-                if (!referenceModeArmed) {
+                if (!referenceModeArmed && !referenceModeWasActive) {
                 val prefsColor = settingsPrefs
                 colorSensorEnabled = colorModeForThisPlay && prefsColor.getBoolean("color_sensor_enabled", true) && !colorTriggerExhausted
                 colorTriggerLimit = prefsColor.getInt("color_trigger_limit", 1).coerceIn(0, 100)
