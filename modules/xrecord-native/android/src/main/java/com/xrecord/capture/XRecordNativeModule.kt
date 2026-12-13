@@ -134,23 +134,33 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun setColorSensorSettings(enabled: Boolean, triggerLimit: Int, tolerance: Int, p: Promise) {
+    fun setColorSensorSettings(
+        enabled: Boolean,
+        triggerLimit: Int,
+        tolerance: Int,
+        referenceDelaySeconds: Int,
+        referenceChangeThreshold: Int,
+        p: Promise
+    ) {
         val prefs = ctx.getSharedPreferences("xrecord", Context.MODE_PRIVATE)
         prefs.edit()
             .putBoolean("color_sensor_enabled", enabled)
             .putInt("color_trigger_limit", triggerLimit.coerceIn(0, 100))
             .putInt("color_tolerance", tolerance.coerceIn(1, 60))
+            .putInt("reference_delay_seconds", referenceDelaySeconds.coerceIn(1, 60))
+            .putInt("reference_change_threshold", referenceChangeThreshold.coerceIn(1, 150))
             .apply()
         XRecordCaptureService.refreshColorSensorSettings(enabled)
         p.resolve(true)
     }
 
     @ReactMethod
-    fun setPanelSettings(size: Int, opacity: Int, p: Promise) {
+    fun setPanelSettings(size: Int, opacity: Int, locked: Boolean, p: Promise) {
         val prefs = ctx.getSharedPreferences("xrecord", Context.MODE_PRIVATE)
         prefs.edit()
-            .putInt("panel_button_size", size.coerceIn(44, 84))
+            .putInt("panel_button_size", size.coerceIn(48, 140))
             .putInt("panel_opacity", opacity.coerceIn(0, 100))
+            .putBoolean("panel_locked", locked)
             .apply()
         XRecordCaptureService.refreshPanelIfRunning()
         p.resolve(true)
@@ -172,8 +182,11 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
                 }
                 if (!prefs.contains("color_sensor_enabled")) migration.putBoolean("color_sensor_enabled", true)
                 if (!prefs.contains("color_trigger_limit")) migration.putInt("color_trigger_limit", 1)
-                if (!prefs.contains("panel_button_size")) migration.putInt("panel_button_size", 56)
+                if (!prefs.contains("panel_button_size")) migration.putInt("panel_button_size", 64)
                 if (!prefs.contains("panel_opacity")) migration.putInt("panel_opacity", 95)
+                if (!prefs.contains("panel_locked")) migration.putBoolean("panel_locked", false)
+                if (!prefs.contains("reference_delay_seconds")) migration.putInt("reference_delay_seconds", 3)
+                if (!prefs.contains("reference_change_threshold")) migration.putInt("reference_change_threshold", 35)
                 migration.putInt("settings_schema_version", 3).apply()
             }
             val metrics = ctx.resources.displayMetrics
@@ -201,8 +214,11 @@ class XRecordNativeModule(private val ctx: ReactApplicationContext) :
                 putBoolean("colorSensorEnabled", prefs.getBoolean("color_sensor_enabled", true))
                 putInt("colorTriggerLimit", prefs.getInt("color_trigger_limit", 1).coerceIn(0, 100))
                 putInt("colorTolerance", prefs.getInt("color_tolerance", 14).coerceIn(1, 60))
-                putInt("panelButtonSize", prefs.getInt("panel_button_size", 56).coerceIn(44, 84))
+                putInt("referenceDelaySeconds", prefs.getInt("reference_delay_seconds", 3).coerceIn(1, 60))
+                putInt("referenceChangeThreshold", prefs.getInt("reference_change_threshold", 35).coerceIn(1, 150))
+                putInt("panelButtonSize", prefs.getInt("panel_button_size", 64).coerceIn(48, 140))
                 putInt("panelOpacity", prefs.getInt("panel_opacity", 95).coerceIn(0, 100))
+                putBoolean("panelLocked", prefs.getBoolean("panel_locked", false))
             }
             p.resolve(values)
         } catch (e: Exception) { p.reject("SETTINGS_READ", e) }
