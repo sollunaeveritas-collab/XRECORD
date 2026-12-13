@@ -306,6 +306,8 @@ class XRecordCaptureService : Service() {
         referenceChangeFrames = 0
         referenceCaptureAtMs = SystemClock.elapsedRealtime() + delaySeconds * 1000L
         referenceModeArmed = true
+        // Mode 2 runs without PLAY, so explicitly arm accessibility for its one tap.
+        XRecordAccessibilityService.arm()
         referenceControl?.setActive(true)
         referenceControl?.setCounter(delaySeconds.toString())
         handler?.removeCallbacks(loop)
@@ -319,7 +321,11 @@ class XRecordCaptureService : Service() {
         referenceBaselineColor = null
         referenceChangeFrames = 0
         referenceControl?.resetVisual()
-        if (!playing) handler?.removeCallbacks(loop)
+        if (!playing) {
+            XRecordAccessibilityService.releaseHold()
+            XRecordAccessibilityService.disarm()
+            handler?.removeCallbacks(loop)
+        }
     }
 
     private val loop = object : Runnable {
@@ -672,7 +678,9 @@ class XRecordCaptureService : Service() {
                                 val delay = prefsColor.getInt("tap_delay_ms", 0).coerceIn(0, 2000)
                                 val startedAt = SystemClock.elapsedRealtime()
                                 val fireReferenceTap = Runnable {
+                                    // Keep the accessibility service armed through the actual dispatch.
                                     val sent = XRecordAccessibilityService.tap(px, py)
+                                    XRecordAccessibilityService.disarm()
                                     val elapsed = (SystemClock.elapsedRealtime() - startedAt).toInt()
                                     sendBroadcast(Intent(ACTION_DETECTED).setPackage(packageName)
                                         .putExtra("timestamp", System.currentTimeMillis())
