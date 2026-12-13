@@ -30,8 +30,11 @@ const DEFAULTS = {
   colorSensorEnabled: true,
   colorTriggerLimit: 1,
   colorTolerance: 14,
-  panelButtonSize: 56,
+  referenceDelaySeconds: 3,
+  referenceChangeThreshold: 35,
+  panelButtonSize: 64,
   panelOpacity: 95,
+  panelLocked: false,
 };
 
 const numberValue = (value: string, min: number, max: number, fallback: number) => {
@@ -51,6 +54,8 @@ export default function App() {
   const [colorSensorEnabled, setColorSensorEnabled] = useState(DEFAULTS.colorSensorEnabled);
   const [colorTriggerLimit, setColorTriggerLimit] = useState(String(DEFAULTS.colorTriggerLimit));
   const [colorTolerance, setColorTolerance] = useState(String(DEFAULTS.colorTolerance));
+  const [referenceDelaySeconds, setReferenceDelaySeconds] = useState(String(DEFAULTS.referenceDelaySeconds));
+  const [referenceChangeThreshold, setReferenceChangeThreshold] = useState(String(DEFAULTS.referenceChangeThreshold));
 
   const [coordX, setCoordX] = useState("0");
   const [coordY, setCoordY] = useState("0");
@@ -65,6 +70,7 @@ export default function App() {
 
   const [panelButtonSize, setPanelButtonSize] = useState(String(DEFAULTS.panelButtonSize));
   const [panelOpacity, setPanelOpacity] = useState(String(DEFAULTS.panelOpacity));
+  const [panelLocked, setPanelLocked] = useState(DEFAULTS.panelLocked);
 
   const [overlay, setOverlay] = useState(false);
   const [accessibility, setAccessibility] = useState(false);
@@ -90,6 +96,8 @@ export default function App() {
       setColorSensorEnabled(values.colorSensorEnabled ?? DEFAULTS.colorSensorEnabled);
       setColorTriggerLimit(String(values.colorTriggerLimit ?? DEFAULTS.colorTriggerLimit));
       setColorTolerance(String(values.colorTolerance ?? DEFAULTS.colorTolerance));
+      setReferenceDelaySeconds(String(values.referenceDelaySeconds ?? DEFAULTS.referenceDelaySeconds));
+      setReferenceChangeThreshold(String(values.referenceChangeThreshold ?? DEFAULTS.referenceChangeThreshold));
       setCoordX(String(values.tapX ?? 0));
       setCoordY(String(values.tapY ?? 0));
       setTapDelay(String(values.tapDelayMs ?? DEFAULTS.tapDelayMs));
@@ -102,6 +110,7 @@ export default function App() {
       setDotEnabled(values.dotEnabled ?? DEFAULTS.dotEnabled);
       setPanelButtonSize(String(values.panelButtonSize ?? DEFAULTS.panelButtonSize));
       setPanelOpacity(String(values.panelOpacity ?? DEFAULTS.panelOpacity));
+      setPanelLocked(values.panelLocked ?? DEFAULTS.panelLocked);
     } catch (error: any) {
       setLast("Не удалось загрузить настройки: " + (error?.message || "ошибка"));
     } finally {
@@ -154,11 +163,15 @@ export default function App() {
     const nextSensitivity = numberValue(sensitivity, 1, 60, DEFAULTS.sensitivity);
     const nextLimit = numberValue(colorTriggerLimit, 0, 100, DEFAULTS.colorTriggerLimit);
     const nextTolerance = numberValue(colorTolerance, 1, 60, DEFAULTS.colorTolerance);
+    const nextReferenceDelay = numberValue(referenceDelaySeconds, 1, 60, DEFAULTS.referenceDelaySeconds);
+    const nextReferenceThreshold = numberValue(referenceChangeThreshold, 1, 150, DEFAULTS.referenceChangeThreshold);
     await XRecordNative.setSensitivity(nextSensitivity);
-    await XRecordNative.setColorSensorSettings(colorSensorEnabled, nextLimit, nextTolerance);
+    await XRecordNative.setColorSensorSettings(colorSensorEnabled, nextLimit, nextTolerance, nextReferenceDelay, nextReferenceThreshold);
     setSensitivity(String(nextSensitivity));
     setColorTriggerLimit(String(nextLimit));
     setColorTolerance(String(nextTolerance));
+    setReferenceDelaySeconds(String(nextReferenceDelay));
+    setReferenceChangeThreshold(String(nextReferenceThreshold));
     setLast("Настройки обнаружения сохранены");
   };
 
@@ -190,12 +203,12 @@ export default function App() {
   };
 
   const savePanelSettings = async () => {
-    const size = numberValue(panelButtonSize, 44, 84, DEFAULTS.panelButtonSize);
+    const size = numberValue(panelButtonSize, 48, 140, DEFAULTS.panelButtonSize);
     const opacity = numberValue(panelOpacity, 0, 100, DEFAULTS.panelOpacity);
-    await XRecordNative.setPanelSettings(size, opacity);
+    await XRecordNative.setPanelSettings(size, opacity, panelLocked);
     setPanelButtonSize(String(size));
     setPanelOpacity(String(opacity));
-    setLast("Внешний вид плавающей панели сохранён");
+    setLast(panelLocked ? "Кнопки сохранены и заблокированы" : "Внешний вид плавающей панели сохранён");
   };
 
   const start = async () => {
@@ -372,6 +385,13 @@ export default function App() {
           <View style={styles.fieldRow}>
             {field("Срабатываний за запуск", colorTriggerLimit, setColorTriggerLimit, 3, "1 — один раз; 0 — без ограничения")}
           </View>
+          <View style={styles.divider} />
+          <Text style={styles.itemTitle}>РЕЖИМ 2 — ФИКСАЦИЯ ЦВЕТА</Text>
+          <Text style={styles.helperBlock}>Отдельная фиолетовая кнопка на экране. После обратного отсчёта фиксирует цвет в центре и выполняет одно касание при его изменении.</Text>
+          <View style={styles.fieldRow}>
+            {field("Задержка фиксации (сек)", referenceDelaySeconds, setReferenceDelaySeconds, 2, "От 1 до 60 секунд")}
+            {field("Порог изменения цвета", referenceChangeThreshold, setReferenceChangeThreshold, 3, "Чем выше, тем сильнее должно измениться изображение")}
+          </View>
           {saveButton("СОХРАНИТЬ НАСТРОЙКИ ОБНАРУЖЕНИЯ", saveMonitorSettings)}
         </View>
 
@@ -412,30 +432,37 @@ export default function App() {
 
         <Text style={styles.sectionTitle}>ПЛАВАЮЩАЯ ПАНЕЛЬ</Text>
         <View style={styles.card}>
-          <Text style={styles.cardLead}>Три отдельные квадратные кнопки: прицел, запуск/пауза и стоп. Каждую можно перемещать независимо. При прозрачности 0% кнопка остаётся нажимаемой.</Text>
+          <Text style={styles.cardLead}>Четыре отдельные квадратные кнопки: прицел, Play, Stop и режим 2. Геометрические значки рисуются по центру без смещения. Каждую кнопку можно перемещать отдельно.</Text>
           <View style={styles.panelPreview}>
             {[
               { icon: "◎", color: "#536579" },
               { icon: "▶", color: "#159B78" },
               { icon: "■", color: "#B94C58" },
+              { icon: "◉", color: "#8052B8" },
             ].map((item, index) => (
               <View key={index} style={[styles.previewControl, {
-                width: numberValue(panelButtonSize, 44, 84, 56),
-                height: numberValue(panelButtonSize, 44, 84, 56),
+                width: Math.min(numberValue(panelButtonSize, 48, 140, 64), 58),
+                height: Math.min(numberValue(panelButtonSize, 48, 140, 64), 58),
                 opacity: numberValue(panelOpacity, 0, 100, 95) / 100,
                 backgroundColor: item.color,
-                borderRadius: 9,
+                borderRadius: 10,
               }]}>
                 <Text style={styles.previewPlayText}>{item.icon}</Text>
               </View>
             ))}
           </View>
-          <Text style={styles.helperBlock}>Это три независимых плавающих кубика. Перемещай каждый отдельно — положение сохраняется.</Text>
+          <View style={styles.switchRow}>
+            <View style={styles.switchCopy}>
+              <Text style={styles.itemTitle}>Заблокировать кнопки</Text>
+              <Text style={styles.itemSubtitle}>После блокировки кнопки нажимаются, но их нельзя случайно сдвинуть</Text>
+            </View>
+            <Switch value={panelLocked} onValueChange={setPanelLocked} trackColor={{ false: "#364253", true: "#2F9B7C" }} thumbColor={panelLocked ? "#D5FFF1" : "#AAB4C2"} />
+          </View>
           <View style={styles.fieldRow}>
-            {field("Размер кнопок (44–84 dp)", panelButtonSize, setPanelButtonSize, 2)}
+            {field("Размер кнопок (48–140 dp)", panelButtonSize, setPanelButtonSize, 3)}
             {field("Непрозрачность (0–100%)", panelOpacity, setPanelOpacity, 3)}
           </View>
-          {saveButton("СОХРАНИТЬ ВНЕШНИЙ ВИД ПАНЕЛИ", savePanelSettings)}
+          {saveButton("СОХРАНИТЬ ПАНЕЛЬ", savePanelSettings)}
         </View>
 
         <Text style={styles.sectionTitle}>СТАТИСТИКА СЕАНСА</Text>
